@@ -1,16 +1,26 @@
 """S3-compatible file storage."""
 
 import asyncio
-from typing import TYPE_CHECKING
+from collections.abc import AsyncIterator, Callable
+from datetime import datetime
+from typing import IO, TYPE_CHECKING
 
 import boto3
+from boto3.exceptions import Boto3Error
 from botocore.config import Config
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
+from documind.core.errors import ServiceUnavailableError
 from documind.core.settings import Settings
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
+
+
+class StorageError(ServiceUnavailableError):
+    """Storage is down, or a file that should be there is not."""
+
+    title = "File storage is unavailable. Try again later"
 
 
 class BlobStorage:
@@ -46,3 +56,49 @@ class BlobStorage:
             await asyncio.to_thread(self._client.create_bucket, Bucket=self._bucket)
             return True
         return False
+
+    async def _call[**P, T](self, function: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+        try:
+            return await asyncio.to_thread(function, *args, **kwargs)
+        except (Boto3Error, BotoCoreError, ClientError) as error:
+            raise StorageError from error
+
+    async def save(self, key: str, file: IO[bytes]) -> None:
+        # The library closes the file it is given, so the caller must be done with it.
+        await self._call(self._client.upload_fileobj, file, self._bucket, key)
+
+    async def copy(self, source: str, target: str) -> None:
+        await self._call(
+            self._client.copy_object,
+            Bucket=self._bucket,
+            Key=target,
+            CopySource={"Bucket": self._bucket, "Key": source},
+        )
+
+    async def read(self, key: str) -> bytes:
+        response = await self._call(self._client.get_object, Bucket=self._bucket, Key=key)
+        return await self._call(response["Body"].read)
+
+    async def open(self, key: str) -> AsyncIterator[bytes]:
+        """Check that the file exists, then return its content in pieces."""
+        response = await self._call(self._client.get_object, Bucket=self._bucket, Key=key)
+        body = response["Body"]
+
+        async def pieces() -> AsyncIterator[bytes]:
+            try:
+                while piece := await self._call(body.read, 256 * 1024):
+                    yield piece
+            finally:
+                body.close()
+
+        return pieces()
+
+    async def delete(self, key: str) -> None:
+        """Succeeds if the file is already gone."""
+        await self._call(self._client.delete_object, Bucket=self._bucket, Key=key)
+
+    async def keys_before(self, moment: datetime) -> AsyncIterator[list[str]]:
+        """Pages of keys for files stored before this moment."""
+        pages = iter(self._client.get_paginator("list_objects_v2").paginate(Bucket=self._bucket))
+        while page := await self._call(next, pages, None):
+            yield [o["Key"] for o in page.get("Contents", []) if o["LastModified"] < moment]

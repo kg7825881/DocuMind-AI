@@ -28,6 +28,9 @@ ALLOWED_FIELDS = frozenset(
         "tenant_id",
         "user_id",
         "job_id",
+        "job_type",
+        "attempt",
+        "count",
         "task_id",
         "task_name",
         # HTTP

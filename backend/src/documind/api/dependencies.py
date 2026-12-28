@@ -4,8 +4,10 @@ short public list in ``tests/integration/test_permissions.py``.
 
 import ipaddress
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Annotated
+from uuid import UUID
 
 import structlog
 from fastapi import Depends, Request
@@ -48,9 +50,12 @@ def client_ip(request: Request) -> str | None:
         return None
 
 
-async def _member(
-    request: Request,
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+Credentials = Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]
+
+
+@asynccontextmanager
+async def _verified(
+    request: Request, credentials: HTTPAuthorizationCredentials | None
 ) -> AsyncIterator[Caller]:
     if credentials is None:
         raise UnauthorizedError
@@ -66,6 +71,11 @@ async def _member(
         yield Caller(principal, actor, db)
 
 
+async def _member(request: Request, credentials: Credentials) -> AsyncIterator[Caller]:
+    async with _verified(request, credentials) as caller:
+        yield caller
+
+
 # "function" scope commits before the response is sent. Otherwise a client could be
 # told that something succeeded when the commit then failed.
 Member = Annotated[Caller, Depends(_member, scope="function")]
@@ -78,6 +88,34 @@ async def _admin(caller: Member) -> Caller:
 
 
 Admin = Annotated[Caller, Depends(_admin, scope="function")]
+
+
+class AdminUpload:
+    """An admin sending a file, which can take minutes.
+
+    The caller is verified before any of the file is read, and again in each
+    transaction. No database connection is held while the file arrives.
+    """
+
+    def __init__(self, request: Request, credentials: HTTPAuthorizationCredentials | None) -> None:
+        self._request = request
+        self._credentials = credentials
+        self.tenant_id: UUID
+
+    @asynccontextmanager
+    async def transaction(self) -> AsyncIterator[Caller]:
+        async with _verified(self._request, self._credentials) as caller:
+            yield await _admin(caller)
+
+
+async def _admin_upload(request: Request, credentials: Credentials) -> AdminUpload:
+    upload = AdminUpload(request, credentials)
+    async with upload.transaction() as caller:
+        upload.tenant_id = caller.actor.tenant_id
+    return upload
+
+
+Uploader = Annotated[AdminUpload, Depends(_admin_upload)]
 
 
 def _session_service(request: Request) -> SessionService:

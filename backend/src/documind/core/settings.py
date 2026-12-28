@@ -44,6 +44,19 @@ class Settings(BaseSettings):
     s3_access_key_id: SecretStr
     s3_secret_access_key: SecretStr
 
+    # Any OpenAI-compatible service, such as Ollama. Documents embedded with one model
+    # are invisible to searches with another, so changing it means reprocessing.
+    embedding_base_url: str
+    embedding_model: str
+    embedding_api_key: SecretStr | None = None
+    embedding_timeout_seconds: float = Field(default=120, gt=0)
+    embedding_batch_size: int = Field(default=8, ge=1)
+
+    # Deleted documents can be restored for this long. Zero erases them right away.
+    deleted_retention_days: int = Field(default=30, ge=0)
+    # Files of replaced versions that are kept, so they can be restored.
+    kept_versions: int = Field(default=5, ge=0)
+
     health_check_timeout_seconds: float = Field(default=2, gt=0)
 
     @property
@@ -63,6 +76,8 @@ class ApiSettings(Settings):
 
     # Browser origins allowed to use the refresh cookie, such as https://documind.example.
     allowed_origins: frozenset[str]
+
+    max_upload_bytes: int = Field(default=50 * 1024 * 1024, ge=1)
 
     login_window_seconds: int = Field(default=15 * 60, ge=1)
     login_attempts_per_account: int = Field(default=10, ge=1)

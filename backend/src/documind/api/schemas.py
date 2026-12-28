@@ -14,7 +14,7 @@ from pydantic import (
     StringConstraints,
 )
 
-from documind.db.models import AccessMode, Role, Visibility
+from documind.db.models import AccessMode, Role, VersionStatus, Visibility
 from documind.modules.identity.passwords import MAX_LENGTH
 
 Email = Annotated[EmailStr, Field(max_length=254)]
@@ -132,12 +132,50 @@ class CollectionUpdate(Input):
     visibility: Visibility | None = None
 
 
+class VersionView(BaseModel):
+    version_no: int
+    status: VersionStatus
+    stage: str | None
+    filename: str
+    media_type: str
+    size_bytes: int
+    chunk_count: int | None
+    error_code: str | None
+    error_detail: str | None
+    created_at: datetime
+    activated_at: datetime | None
+
+
 class DocumentView(BaseModel):
     id: UUID
     collection_id: UUID
     title: str
     access_mode: AccessMode
     created_at: datetime
+    filename: str | None
+    media_type: str | None
+    size_bytes: int | None
+    active_version: int | None
+    updated_at: datetime | None
+    latest_version: VersionView | None = Field(description="Shown to admins only")
+    deleted_at: datetime | None
+    purge_after: datetime | None
+
+
+class ChunkView(BaseModel):
+    id: UUID
+    ordinal: int
+    heading_path: list[str]
+    line_start: int | None
+    line_end: int | None
+    token_count: int
+    content: str
+
+
+class DocumentCreate(Input):
+    collection_id: UUID
+    title: Title | None = None
+    access_mode: AccessMode = "inherit"
 
 
 class DocumentUpdate(Input):

@@ -86,6 +86,21 @@ async def test_matches_a_simple_reference_implementation(
             assert response.status_code == (200 if document in expected else 404)
 
 
+async def test_only_admins_see_documents_that_are_not_ready(
+    client: AsyncClient, world: World
+) -> None:
+    tenant = await world.tenant()
+    admin, user = await world.person(tenant, "admin"), await world.person(tenant)
+    collection = await world.collection(tenant, "organization")
+    document = await world.document(tenant, collection, processed=False)
+    await world.version(tenant, document, 1, "queued")
+    assert await readable(client, admin) == {document}
+    assert await readable(client, user) == set()
+    for query in ("status=failed", "deleted=true"):
+        response = await client.get(f"/documents?{query}", headers=user.headers)
+        assert response.status_code == 403
+
+
 async def test_hidden_and_missing_documents_look_the_same(
     client: AsyncClient, world: World
 ) -> None:

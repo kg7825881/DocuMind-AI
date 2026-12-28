@@ -81,8 +81,10 @@ class World:
         access_mode: str = "inherit",
         *,
         deleted: bool = False,
+        processed: bool = True,
+        uploader: Person | None = None,
     ) -> UUID:
-        return await self.sql(
+        document_id: UUID = await self.sql(
             "INSERT INTO documents (tenant_id, collection_id, title, access_mode, deleted_at)"
             " VALUES (:tenant, :collection, 'Handbook', :mode,"
             "         CASE WHEN :deleted THEN now() END) RETURNING id",
@@ -91,6 +93,43 @@ class World:
             mode=access_mode,
             deleted=deleted,
         )
+        if processed:
+            await self.version(tenant_id, document_id, 1, "active", uploader)
+        return document_id
+
+    async def version(
+        self,
+        tenant_id: UUID,
+        document_id: UUID,
+        number: int,
+        status: str,
+        uploader: Person | None = None,
+    ) -> UUID:
+        """Its storage key is ``{tenant}/{version}``. No file is stored."""
+        uploader = uploader or await self.person(tenant_id)
+        version_id: UUID = await self.sql(
+            "INSERT INTO document_versions (tenant_id, document_id, version_no, status, filename,"
+            " media_type, size_bytes, sha256, uploaded_by, activated_at)"
+            " VALUES (:tenant, :document, :number, :status, 'handbook.md', 'text/markdown', 5,"
+            " sha256(uuid_send(uuidv7())), :uploader,"
+            " CASE WHEN :status <> 'failed' THEN now() END) RETURNING id",
+            tenant=tenant_id,
+            document=document_id,
+            number=number,
+            status=status,
+            uploader=uploader.id,
+        )
+        await self.sql(
+            "UPDATE document_versions SET storage_key = tenant_id || '/' || id WHERE id = :id",
+            id=version_id,
+        )
+        if status == "active":
+            await self.sql(
+                "UPDATE documents SET active_version_id = :version WHERE id = :document",
+                version=version_id,
+                document=document_id,
+            )
+        return version_id
 
     async def grant(self, kind: str, target_id: UUID, person: Person) -> None:
         await self.sql(

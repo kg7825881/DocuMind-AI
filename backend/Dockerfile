@@ -18,7 +18,7 @@ COPY migrations migrations
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 USER documind
 
-# Phase 4 adds the document parsers to this target only.
+# Parsers that need large libraries will be added to this target only.
 FROM runtime AS worker
 CMD ["celery", "--app", "documind.worker.app:celery_app", "worker", "--concurrency", "1", "--without-gossip", "--without-mingle"]
 

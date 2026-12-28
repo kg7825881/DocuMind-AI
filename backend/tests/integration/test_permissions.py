@@ -1,8 +1,9 @@
 """Every endpoint against every kind of caller."""
 
+import io
 from dataclasses import dataclass
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI
@@ -30,6 +31,19 @@ class Rule:
     body: Any = None
     # What an admin of another organization gets. Only for paths containing an ID.
     outsider: int | None = None
+    # Sends a file as a form, with these other fields.
+    form: dict[str, str] | None = None
+    # Which of the arranged IDs to use, when not the one named in the path.
+    use: tuple[tuple[str, str], ...] = ()
+
+    def request(self, ids: dict[str, Any]) -> dict[str, Any]:
+        names = dict(self.use)
+        path = self.path.format(**{name: ids[names.get(name, name)] for name in ids})
+        request = {"method": self.method, "url": path}
+        if self.form is None:
+            return request | {"json": self.body}
+        form = {key: value.format(**ids) for key, value in self.form.items()}
+        return request | {"data": form, "files": {"file": ("new.md", b"# New")}}
 
 
 # The document and collection are readable by the ordinary user, so a 403 shows that
@@ -55,6 +69,29 @@ RULES = [
     Rule("PATCH", "/documents/{document_id}", 200, 403, {"title": "New"}, outsider=404),
     Rule("GET", "/documents/{document_id}/grants", 200, 403, outsider=404),
     Rule("PUT", "/documents/{document_id}/grants", 200, 403, {"user_ids": []}, outsider=404),
+    Rule("POST", "/documents", 202, 403, form={"collection_id": "{collection_id}"}),
+    Rule("DELETE", "/documents/{document_id}", 204, 403, outsider=404),
+    Rule(
+        "POST",
+        "/documents/{document_id}/restore",
+        202,
+        403,
+        outsider=404,
+        use=(("document_id", "deleted_id"),),
+    ),
+    Rule("GET", "/documents/{document_id}/content", 200, 200, outsider=404),
+    Rule("GET", "/documents/{document_id}/versions", 200, 403, outsider=404),
+    Rule("POST", "/documents/{document_id}/versions", 202, 403, outsider=404, form={}),
+    Rule("GET", "/documents/{document_id}/versions/{version_no}/preview", 200, 403, outsider=404),
+    Rule(
+        "POST",
+        "/documents/{document_id}/versions/{version_no}/retry",
+        202,
+        403,
+        outsider=404,
+        use=(("version_no", "failed_no"),),
+    ),
+    Rule("POST", "/documents/{document_id}/versions/{version_no}/restore", 202, 403, outsider=404),
     Rule("GET", "/admin/audit", 200, 403),
 ]
 
@@ -70,13 +107,21 @@ async def people(world: World) -> dict[str, Person]:
 
 
 @pytest.fixture
-async def ids(world: World, people: dict[str, Person]) -> dict[str, UUID]:
+async def ids(app: FastAPI, world: World, people: dict[str, Person]) -> dict[str, Any]:
     tenant = people["admin"].tenant_id
     collection = await world.collection(tenant, "organization")
+    # Version 1 was replaced, 2 is active, and 3 failed.
+    document = await world.document(tenant, collection, processed=False)
+    for number, status in enumerate(("superseded", "active", "failed"), start=1):
+        version = await world.version(tenant, document, number, status)
+        await app.state.storage.save(f"{tenant}/{version}", io.BytesIO(b"# Old"))
     return {
+        "version_no": 1,
+        "failed_no": 3,
+        "deleted_id": await world.document(tenant, collection, deleted=True),
         "user_id": (await world.person(tenant)).id,
         "collection_id": collection,
-        "document_id": await world.document(tenant, collection),
+        "document_id": document,
         "invite_id": await world.sql(
             "INSERT INTO invites (tenant_id, purpose, email, role, token_hash, expires_at)"
             " VALUES (:tenant, 'join', 'a@example.com', 'user', sha256(:random),"
@@ -99,11 +144,10 @@ def test_every_endpoint_has_a_rule(app: FastAPI) -> None:
 
 @pytest.mark.parametrize("rule", RULES, ids=lambda rule: f"{rule.method} {rule.path}")
 async def test_each_role_gets_the_expected_answer(
-    client: AsyncClient, people: dict[str, Person], ids: dict[str, UUID], rule: Rule
+    client: AsyncClient, people: dict[str, Person], ids: dict[str, Any], rule: Rule
 ) -> None:
     async def call(headers: dict[str, str]) -> int:
-        path = rule.path.format(**ids)
-        response = await client.request(rule.method, path, json=rule.body, headers=headers)
+        response = await client.request(**rule.request(ids), headers=headers)
         return response.status_code
 
     # Refusals first: they must not have changed anything for the admin's turn.
@@ -117,7 +161,7 @@ async def test_each_role_gets_the_expected_answer(
 
 
 async def test_refused_calls_change_nothing(
-    client: AsyncClient, world: World, people: dict[str, Person], ids: dict[str, UUID]
+    client: AsyncClient, world: World, people: dict[str, Person], ids: dict[str, Any]
 ) -> None:
     tenant = people["admin"].tenant_id
     before = await world.epoch(tenant)
@@ -125,11 +169,6 @@ async def test_refused_calls_change_nothing(
         if rule.user == 403 and rule.method != "GET":
             for caller in ("user", "outsider"):
                 if caller == "user" or rule.outsider:
-                    await client.request(
-                        rule.method,
-                        rule.path.format(**ids),
-                        json=rule.body,
-                        headers=people[caller].headers,
-                    )
+                    await client.request(**rule.request(ids), headers=people[caller].headers)
     assert await world.epoch(tenant) == before
     assert await world.actions(tenant) == []

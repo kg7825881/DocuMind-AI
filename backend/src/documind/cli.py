@@ -14,11 +14,13 @@ from documind.core.errors import AppError
 from documind.core.settings import MigrationSettings, Settings, get_settings
 from documind.db.database import Database
 from documind.modules import organizations
+from documind.providers.embedding import Embedder
 from documind.providers.storage import BlobStorage
 from documind.worker.app import create_celery
 from documind.worker.tasks import PING_KEY_PREFIX
 
-CHECK_TIMEOUT_SECONDS = 15
+# Enough for a local embedding model to load.
+CHECK_TIMEOUT_SECONDS = 60
 
 
 async def check_database(settings: Settings) -> str:
@@ -70,11 +72,18 @@ async def check_worker(settings: Settings) -> str:
     return "ran a task"
 
 
+async def check_embedding(settings: Settings) -> str:
+    async with Embedder(settings) as embedder:
+        await embedder.embed(["ready?"])
+    return f"model {settings.embedding_model}"
+
+
 CHECKS: dict[str, Callable[[Settings], Coroutine[Any, Any, str]]] = {
     "database": check_database,
     "cache": check_cache,
     "storage": check_storage,
     "worker": check_worker,
+    "embedding": check_embedding,
 }
 
 

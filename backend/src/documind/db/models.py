@@ -10,12 +10,19 @@ from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy import BigInteger, DateTime, FetchedValue, LargeBinary, Text
-from sqlalchemy.dialects.postgresql import CITEXT, INET, JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, CITEXT, INET, JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from documind.db.vector import HalfVector
 
 Role = Literal["admin", "user"]
 Visibility = Literal["organization", "restricted"]
 AccessMode = Literal["inherit", "restricted"]
+VersionStatus = Literal["queued", "processing", "active", "superseded", "failed"]
+JobType = Literal["ingest", "purge", "erase"]
+
+# Fixed by the column type, so changing it needs a migration.
+EMBEDDING_DIMENSIONS = 1024
 
 
 class Base(DeclarativeBase):
@@ -27,6 +34,8 @@ class Base(DeclarativeBase):
         Role: Text,
         Visibility: Text,
         AccessMode: Text,
+        VersionStatus: Text,
+        JobType: Text,
     }
 
 
@@ -146,6 +155,9 @@ class Document(Base):
     access_mode: Mapped[AccessMode] = mapped_column(server_default=FetchedValue())
     created_at: Mapped[datetime] = _generated_time()
     deleted_at: Mapped[datetime | None]
+    purge_after: Mapped[datetime | None]
+    # The only version anyone can find or open. Switching it is one atomic change.
+    active_version_id: Mapped[UUID | None]
 
 
 class CollectionGrant(Base):
@@ -166,3 +178,81 @@ class DocumentGrant(Base):
     user_id: Mapped[UUID] = mapped_column(primary_key=True)
     granted_by: Mapped[UUID]
     created_at: Mapped[datetime] = _generated_time()
+
+
+class DocumentVersion(Base):
+    __tablename__ = "document_versions"
+
+    id: Mapped[UUID] = _generated_id()
+    tenant_id: Mapped[UUID]
+    document_id: Mapped[UUID]
+    version_no: Mapped[int]
+    status: Mapped[VersionStatus] = mapped_column(server_default=FetchedValue())
+    stage: Mapped[str | None]
+    filename: Mapped[str]
+    media_type: Mapped[str]
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    sha256: Mapped[bytes]
+    # Empty once an old version's file has been removed.
+    storage_key: Mapped[str | None]
+    chunk_count: Mapped[int | None]
+    error_code: Mapped[str | None]
+    error_detail: Mapped[str | None]
+    idempotency_key: Mapped[str | None]
+    uploaded_by: Mapped[UUID]
+    created_at: Mapped[datetime] = _generated_time()
+    activated_at: Mapped[datetime | None]
+
+
+class Job(Base):
+    __tablename__ = "jobs"
+
+    id: Mapped[UUID] = _generated_id()
+    tenant_id: Mapped[UUID]
+    type: Mapped[JobType]
+    target_id: Mapped[UUID]
+    status: Mapped[str] = mapped_column(server_default=FetchedValue())
+    # Goes up each time a worker takes the job, so an earlier worker can be recognized.
+    attempt: Mapped[int] = mapped_column(server_default=FetchedValue())
+    run_after: Mapped[datetime] = _generated_time()
+    lease_expires_at: Mapped[datetime | None]
+    last_error: Mapped[str | None]
+    created_at: Mapped[datetime] = _generated_time()
+    finished_at: Mapped[datetime | None]
+
+
+class Chunk(Base):
+    __tablename__ = "chunks"
+
+    id: Mapped[UUID] = _generated_id()
+    tenant_id: Mapped[UUID]
+    document_id: Mapped[UUID]
+    version_id: Mapped[UUID]
+    ordinal: Mapped[int]
+    content: Mapped[str]
+    # Title and headings: searched with the content, but not shown as part of it.
+    context_header: Mapped[str]
+    heading_path: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    line_start: Mapped[int | None]
+    line_end: Mapped[int | None]
+    token_count: Mapped[int]
+    tsv: Mapped[str] = mapped_column(TSVECTOR, server_default=FetchedValue(), deferred=True)
+
+
+class EmbeddingProfile(Base):
+    __tablename__ = "embedding_profiles"
+
+    id: Mapped[UUID] = _generated_id()
+    model: Mapped[str]
+    dimensions: Mapped[int]
+    created_at: Mapped[datetime] = _generated_time()
+
+
+class ChunkEmbedding(Base):
+    __tablename__ = "chunk_embeddings"
+
+    tenant_id: Mapped[UUID]
+    chunk_id: Mapped[UUID] = mapped_column(primary_key=True)
+    profile_id: Mapped[UUID] = mapped_column(primary_key=True)
+    version_id: Mapped[UUID]
+    embedding: Mapped[list[float]] = mapped_column(HalfVector(EMBEDDING_DIMENSIONS))

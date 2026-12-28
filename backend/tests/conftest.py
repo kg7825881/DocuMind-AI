@@ -15,6 +15,8 @@ def settings() -> ApiSettings:
         s3_bucket="test",
         s3_access_key_id=SecretStr("key"),
         s3_secret_access_key=SecretStr("secret"),
+        embedding_base_url="http://127.0.0.1:1/v1",
+        embedding_model="test-model",
         access_token_secret=SecretStr("test-only-signing-key-of-sufficient-length"),
         allowed_origins=frozenset({"https://test"}),
     )

@@ -15,6 +15,8 @@ from documind.core.settings import ApiSettings, get_api_settings
 from documind.db.database import Database
 from documind.modules.identity.sessions import SessionService
 from documind.providers.rate_limit import RateLimiter
+from documind.providers.storage import BlobStorage
+from documind.worker.queue import WorkQueue
 
 logger = structlog.get_logger(__name__)
 
@@ -24,6 +26,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     configure_logging(settings.log_level, include_exception_messages=not settings.is_deployed)
     database = Database(settings)
     limiter = RateLimiter(settings.cache_url.get_secret_value())
+    queue = WorkQueue(settings)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -31,6 +34,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         # briefly unavailable and reports that through /health/ready.
         logger.info("api_started", environment=settings.environment.value)
         yield
+        queue.close()
         await limiter.close()
         await database.close()
         logger.info("api_stopped")
@@ -45,6 +49,8 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     )
     app.state.settings = settings
     app.state.database = database
+    app.state.storage = BlobStorage(settings)
+    app.state.queue = queue
     app.state.sessions = SessionService(database, settings, limiter)
     app.add_middleware(RequestContextMiddleware)
     install_error_handlers(app)

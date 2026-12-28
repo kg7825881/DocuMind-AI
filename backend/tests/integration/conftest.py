@@ -1,18 +1,22 @@
 import subprocess
 import sys
+import time
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 from testcontainers.community.postgres import PostgresContainer
+from testcontainers.core.container import DockerContainer
 
 from documind.api.app import create_app
 from documind.core.settings import ApiSettings, Settings
 from documind.db.database import Database
+from documind.providers.storage import BlobStorage
 from tests.integration.world import World
 
 BACKEND = Path(__file__).parents[2]
@@ -67,10 +71,39 @@ async def owner(settings: ApiSettings, database_urls: DatabaseUrls) -> AsyncIter
     await database.close()
 
 
+@pytest.fixture(scope="session")
+def storage_url() -> Iterator[str]:
+    """A real S3-compatible service, the same one as in the local stack."""
+    container = DockerContainer("chrislusf/seaweedfs:4.59").with_exposed_ports(8333)
+    container.with_command("server -dir=/data -s3 -ip.bind=0.0.0.0 -volume.max=0")
+    container.with_env("AWS_ACCESS_KEY_ID", "key").with_env("AWS_SECRET_ACCESS_KEY", "secret")
+    with container:
+        url = f"http://{container.get_container_host_ip()}:{container.get_exposed_port(8333)}"
+        deadline = time.monotonic() + 60
+        while True:
+            try:
+                httpx.get(f"{url}/healthz").raise_for_status()
+                break
+            except httpx.HTTPError:
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.3)
+        yield url
+
+
 @pytest.fixture
-async def app(settings: ApiSettings, database_urls: DatabaseUrls) -> AsyncIterator[FastAPI]:
+async def storage_settings(settings: ApiSettings, storage_url: str) -> ApiSettings:
+    settings = settings.model_copy(update={"s3_endpoint_url": storage_url})
+    await BlobStorage(settings).ensure_bucket()
+    return settings
+
+
+@pytest.fixture
+async def app(storage_settings: ApiSettings, database_urls: DatabaseUrls) -> AsyncIterator[FastAPI]:
     """The real API, connected with the same limited role as in production."""
-    app = create_app(settings.model_copy(update={"database_url": SecretStr(database_urls.api)}))
+    app = create_app(
+        storage_settings.model_copy(update={"database_url": SecretStr(database_urls.api)})
+    )
     yield app
     await app.state.database.close()
 

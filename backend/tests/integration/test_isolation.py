@@ -12,7 +12,8 @@ from documind.db.models import Base
 from tests.integration.conftest import DatabaseUrls, connect
 from tests.integration.world import Person, World
 
-TABLES = sorted(Base.metadata.tables)
+# Embedding profiles name models, which are the same for every organization.
+TABLES = sorted(set(Base.metadata.tables) - {"embedding_profiles"})
 
 
 @pytest.fixture
@@ -25,9 +26,14 @@ async def api(settings: ApiSettings, database_urls: DatabaseUrls) -> AsyncIterat
 @pytest.fixture
 async def person(world: World) -> Person:
     """Someone in an organization that has a row in every table."""
+    # Not organization data, so one row is shared by all of these tests.
+    await world.sql(
+        "INSERT INTO embedding_profiles (model, dimensions) VALUES ('isolation', 1024)"
+        " ON CONFLICT DO NOTHING"
+    )
     person = await world.person(await world.tenant(), "admin")
     collection = await world.collection(person.tenant_id)
-    document = await world.document(person.tenant_id, collection)
+    document = await world.document(person.tenant_id, collection, uploader=person)
     await world.grant("collection", collection, person)
     await world.grant("document", document, person)
     await world.sql(
@@ -43,6 +49,28 @@ async def person(world: World) -> Person:
     )
     await world.sql(
         "INSERT INTO audit_events (tenant_id, action) VALUES (:t, 'x')", t=person.tenant_id
+    )
+    version = await world.sql("SELECT active_version_id FROM documents WHERE id = :id", id=document)
+    await world.sql(
+        "INSERT INTO jobs (tenant_id, type, target_id) VALUES (:t, 'purge', :d)",
+        t=person.tenant_id,
+        d=document,
+    )
+    chunk = await world.sql(
+        "INSERT INTO chunks (tenant_id, document_id, version_id, ordinal, content,"
+        " context_header, heading_path, token_count)"
+        " VALUES (:t, :d, :v, 0, 'x', 'x', '{}', 1) RETURNING id",
+        t=person.tenant_id,
+        d=document,
+        v=version,
+    )
+    await world.sql(
+        "INSERT INTO chunk_embeddings (tenant_id, chunk_id, profile_id, version_id, embedding)"
+        " SELECT :t, :c, id, :v, array_fill(1, ARRAY[1024])::halfvec FROM embedding_profiles"
+        " WHERE model = 'isolation'",
+        t=person.tenant_id,
+        c=chunk,
+        v=version,
     )
     return person
 
@@ -100,7 +128,10 @@ async def test_a_person_cannot_change_their_role_outside_their_organization(
         "DELETE FROM users",
         "UPDATE users SET email = 'x@example.com'",
         "UPDATE sessions SET user_id = uuidv7()",
-        "UPDATE documents SET deleted_at = NULL",
+        "DELETE FROM documents",
+        "UPDATE document_versions SET storage_key = 'x'",
+        "UPDATE document_versions SET sha256 = sha256('x')",
+        "INSERT INTO chunks (content) VALUES ('x')",
     ],
 )
 async def test_forbidden_statements(api: Database, person: Person, statement: str) -> None:
@@ -109,11 +140,49 @@ async def test_forbidden_statements(api: Database, person: Person, statement: st
             await db.execute(text(statement))
 
 
-async def test_the_worker_cannot_read_accounts(
-    settings: ApiSettings, database_urls: DatabaseUrls, person: Person
+@pytest.fixture
+async def worker(settings: ApiSettings, database_urls: DatabaseUrls) -> AsyncIterator[Database]:
+    database = connect(settings, database_urls.worker)
+    yield database
+    await database.close()
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "SELECT password_hash FROM users",
+        "SELECT token_hash FROM invites",
+        "SELECT action FROM audit_events",
+        "UPDATE documents SET deleted_at = NULL",
+    ],
+)
+async def test_the_worker_cannot_do_more_than_its_jobs(
+    worker: Database, person: Person, statement: str
 ) -> None:
-    worker = connect(settings, database_urls.worker)
     with pytest.raises(ProgrammingError, match="permission denied"):
         async with worker.tenant_session(person.tenant_id) as db:
-            await db.execute(text("SELECT password_hash FROM users"))
-    await worker.close()
+            await db.execute(text(statement))
+
+
+async def test_the_worker_finds_jobs_everywhere_but_changes_only_its_own(
+    worker: Database, world: World, person: Person
+) -> None:
+    mine = {"t": person.tenant_id}
+    async with worker.tenant_session(await world.tenant()) as db:
+        found = await db.scalar(text("SELECT count(*) FROM jobs WHERE tenant_id = :t"), mine)
+        assert found == 1
+        changed = await db.scalars(
+            text("UPDATE jobs SET attempt = 9 WHERE tenant_id = :t RETURNING id"), mine
+        )
+        assert changed.all() == []
+        assert await db.scalar(text("SELECT count(*) FROM chunks")) == 0
+
+
+@pytest.mark.parametrize("table", ["sessions", "invites", "audit_events", "jobs"])
+async def test_the_worker_can_delete_only_expired_rows(
+    worker: Database, world: World, person: Person, table: str
+) -> None:
+    async with worker.tenant_session(person.tenant_id) as db:
+        await db.execute(text(f"DELETE FROM {table}"))  # noqa: S608
+    count = f"SELECT count(*) FROM {table} WHERE tenant_id = :t"  # noqa: S608
+    assert await world.sql(count, t=person.tenant_id) == 1

@@ -50,7 +50,8 @@ def readable_documents(reader: Reader) -> Select[Document]:
 
     Not deleted, in the reader's organization, and any of: the reader is an admin;
     the document is granted to them; the document inherits access and its collection
-    is open to them. There are no deny rules, so the order never matters.
+    is open to them. There are no deny rules, so the order never matters. Only admins
+    see documents that have no processed version yet.
 
     Callers may narrow the result further, but must never build their own version.
     """
@@ -66,9 +67,14 @@ def readable_documents(reader: Reader) -> Select[Document]:
         .where(
             Document.tenant_id == reader.tenant_id,
             Document.deleted_at.is_(None),
-            true() if reader.is_admin else allowed,
+            true() if reader.is_admin else and_(Document.active_version_id.is_not(None), allowed),
         )
     )
+
+
+def deleted_documents(tenant_id: UUID) -> Select[Document]:
+    """Deleted but not yet erased. For admins choosing what to restore, and nothing else."""
+    return select(Document).where(Document.tenant_id == tenant_id, Document.deleted_at.is_not(None))
 
 
 async def bump_knowledge_epoch(db: AsyncSession, tenant_id: UUID) -> None:

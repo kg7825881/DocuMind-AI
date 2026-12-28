@@ -1,7 +1,7 @@
 """Celery application for background jobs.
 
-Redis only delivers messages. The database will hold the true state of each job
-(from Phase 4), so tasks carry IDs and never content.
+Redis only delivers messages. The ``jobs`` table holds the true state of each job, so
+messages carry nothing and losing one costs at most a minute.
 """
 
 import time
@@ -9,6 +9,7 @@ from typing import Any
 
 import structlog
 from celery import Celery, Task
+from celery.schedules import crontab
 from celery.signals import setup_logging, task_failure, task_postrun, task_prerun, worker_ready
 
 from documind.core.logging import configure_logging
@@ -35,8 +36,24 @@ def create_celery(settings: Settings) -> Celery:
         task_time_limit=TASK_TIME_LIMIT_SECONDS,
         task_soft_time_limit=TASK_TIME_LIMIT_SECONDS - 60,
         # Must exceed the time limit, or Redis redelivers tasks still running.
-        broker_transport_options={"visibility_timeout": TASK_TIME_LIMIT_SECONDS * 2},
+        broker_transport_options={
+            "visibility_timeout": TASK_TIME_LIMIT_SECONDS * 2,
+            "socket_connect_timeout": 2,
+        },
         broker_connection_retry_on_startup=True,
+        # Messages expire before the next one, so none pile up while workers are down.
+        beat_schedule={
+            "find-due-jobs": {
+                "task": "jobs.run_next",
+                "schedule": 60.0,
+                "options": {"expires": 55},
+            },
+            "housekeeping": {
+                "task": "maintenance.clean_up",
+                "schedule": crontab(hour="3", minute="30"),
+                "options": {"expires": 12 * 60 * 60},
+            },
+        },
     )
     return app
 
