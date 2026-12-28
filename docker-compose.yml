@@ -9,6 +9,12 @@ x-backend-environment: &backend-environment
   DOCUMIND_S3_BUCKET: ${DOCUMIND_S3_BUCKET:?}
   DOCUMIND_S3_ACCESS_KEY_ID: ${DOCUMIND_S3_ACCESS_KEY_ID:?}
   DOCUMIND_S3_SECRET_ACCESS_KEY: ${DOCUMIND_S3_SECRET_ACCESS_KEY:?}
+  DOCUMIND_EMBEDDING_BASE_URL: ${DOCUMIND_EMBEDDING_BASE_URL:?run make env}
+  DOCUMIND_EMBEDDING_MODEL: ${DOCUMIND_EMBEDDING_MODEL:?run make env}
+
+# Lets containers reach a model server running on this computer, also on Linux.
+x-host-access: &host-access
+  extra_hosts: ["host.docker.internal:host-gateway"]
 
 x-hardening: &hardening
   read_only: true
@@ -106,17 +112,18 @@ services:
       timeout: 4s
       retries: 10
     restart: unless-stopped
-    <<: *hardening
+    <<: [*hardening, *host-access]
 
   worker:
     build: {context: backend, target: worker}
     image: documind-worker
-    environment:
+    environment: &worker-environment
       <<: *backend-environment
       DOCUMIND_DATABASE_URL: postgresql+asyncpg://documind_worker:${DOCUMIND_WORKER_PASSWORD:?}@postgres:5432/documind
     depends_on:
       migrate: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
+      init-storage: {condition: service_completed_successfully}
     healthcheck:
       # Answers only if the worker is connected to the queue and processing.
       test: ["CMD-SHELL", "celery --app documind.worker.app:celery_app inspect ping --destination celery@$$HOSTNAME --timeout 5"]
@@ -126,6 +133,17 @@ services:
       start_period: 40s
       start_interval: 3s
     stop_grace_period: 60s
+    restart: unless-stopped
+    <<: [*hardening, *host-access]
+
+  # Exactly one, or everything would be scheduled twice.
+  scheduler:
+    image: documind-worker
+    command: ["celery", "--app", "documind.worker.app:celery_app", "beat", "--schedule", "/tmp/schedule", "--pidfile", ""]
+    environment: *worker-environment
+    depends_on:
+      worker: {condition: service_started}
+      redis: {condition: service_healthy}
     restart: unless-stopped
     <<: *hardening
 
