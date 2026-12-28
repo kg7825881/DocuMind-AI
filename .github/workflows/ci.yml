@@ -47,10 +47,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Stands in for Ollama. Everything else in the stack is real.
+      - run: nohup python3 backend/tests/embedding_server.py 11434 >/dev/null 2>&1 &
       - run: make up
       - run: make check
       - run: ./scripts/test-outages.sh
       - run: ./scripts/test-sign-in.sh
+      - run: ./scripts/test-documents.py
       - if: failure()
         run: docker compose ps --all && docker compose logs --tail 100
 
