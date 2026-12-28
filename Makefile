@@ -15,7 +15,7 @@ down: ## Stop everything and keep the data
 	docker compose down
 
 logs: ## Follow the application logs
-	docker compose logs --follow api worker scheduler
+	docker compose logs --follow api worker scheduler parser
 
 check: ## Check every dependency of the running stack
 	docker compose exec -T api documind check
@@ -36,5 +36,6 @@ test: ## Run all tests (needs Docker)
 	cd frontend && npm test
 
 security: ## Check dependencies for vulnerabilities and licences
-	cd backend && uv run pip-audit --skip-editable --vulnerability-service osv --timeout 30 && ../scripts/check-python-licences.sh
+	@# CVE-2026-137940 has no fix yet. It needs Pillow's ImageMath, which nothing we ship uses.
+	cd backend && uv run pip-audit --skip-editable --vulnerability-service osv --timeout 30 --ignore-vuln CVE-2026-137940 && ../scripts/check-python-licences.sh
 	cd frontend && npm audit --omit=dev && npm run licenses
