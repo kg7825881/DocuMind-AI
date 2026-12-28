@@ -2,13 +2,15 @@
 
 ## 1. Run it
 
-You need Docker and an embedding model (below), and for working on the code also [uv](https://docs.astral.sh/uv/) and Node.js 24 or newer.
+You need Docker (Engine 28 or newer) and an embedding model (below), and for working on the code also [uv](https://docs.astral.sh/uv/) and Node.js 24 or newer.
 
 ```bash
 make up
 ```
 
 This creates `.env` with random passwords, or adds any variable that an update needs, then builds the images, runs migrations and waits until every service is healthy. Then open <http://localhost:8080>.
+
+The first build downloads PyTorch and two models for reading PDFs, so it can take many minutes. Later builds reuse them.
 
 ### Embedding model
 
@@ -29,7 +31,7 @@ The larger `qwen3-embedding:8b` also works, but processed only about 65 tokens p
 | `make up` / `make down` | Start or stop everything. Data is kept |
 | `make check` | Confirm the database, cache, storage, embedding model and worker all work, including a real queued task |
 | `make organization`, `make reset-link` | Create an organization, or a password reset link. See below |
-| `make logs` | Follow API and worker logs |
+| `make logs` | Follow the application logs |
 | `make lint` | Formatting, types and module boundaries |
 | `make test` | All tests. Database tests start their own temporary PostgreSQL |
 | `make security` | Known vulnerabilities and licences |
@@ -55,7 +57,7 @@ It prints a one-time token. Until the screens exist, use the [API page](http://l
 2. `POST /auth/login` with your email and password. Copy `access_token` from the answer.
 3. Press **Authorize**, paste it, and try any endpoint. It lasts 10 minutes; `POST /auth/refresh` gives another.
 
-To add a document, create a collection with `POST /collections`, then send a `.txt` or `.md` file to `POST /documents`. `GET /documents/{id}` shows its progress, and `GET /documents/{id}/versions/1/preview` shows the passages found.
+To add a document, create a collection with `POST /collections`, then send a `.pdf`, `.docx`, `.csv`, `.txt` or `.md` file to `POST /documents`. `GET /documents/{id}` shows its progress, and `GET /documents/{id}/versions/1/preview` shows the passages found.
 
 If the only admin forgets their password, `make reset-link EMAIL=you@example.com` prints a reset token for step 1.
 
@@ -78,6 +80,7 @@ Vite serves <http://localhost:5173> with instant reload and forwards API calls t
 | `web` | Caddy: serves the React app, forwards `/api` and `/health` | 8080 |
 | `api` | FastAPI | 8000 |
 | `worker` | Celery, one job at a time | No |
+| `parser` | Opens uploaded files. No passwords, and no network except to the worker | No |
 | `scheduler` | Celery beat: finds due jobs every minute, cleans up every night. Run exactly one | No |
 | `postgres` | Data and vectors | 5432 |
 | `redis` | Queue (database 0) and cache (database 1) | No |
@@ -117,10 +120,13 @@ Add a type to `jobs`, call `jobs.add` in the same transaction as the change that
 
 To see it work, `tests/integration/test_documents.py` stops a worker at each step.
 
+### Adding a file format
+Write a function in `parser/` that returns `Block`s with their location, call it in `parser/read_file.py`, and add the extension and, for binary files, the signature in `modules/documents.py`. Raise `DocumentError` with a message the admin can act on. Never open an uploaded file outside `parser/`.
+
 ### Adding a migration
 
 ```bash
-cd backend && uv run alembic revision -m "add versions" --rev-id 0005
+cd backend && uv run alembic revision -m "add versions" --rev-id 0006
 ```
 
 Write the SQL by hand, including the policy and grants. Each migration must work while the previous application version is still running: add first, switch code, remove in a later release.

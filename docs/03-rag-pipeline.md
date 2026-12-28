@@ -12,9 +12,14 @@ Numbers here are starting values. All live in a versioned configuration, and Pha
 | DOCX | Docling | Heading path. DOCX has no fixed pages, so we cite sections |
 | Markdown | Markdown syntax tree | Heading path, line range |
 | TXT | Paragraph splitter with encoding detection | Line range |
-| CSV | Streaming reader | Row range |
+| CSV | Python's own reader, with delimiter detection | Row range, counting the column names as row 1 |
 
 Every parser returns the same structure: ordered blocks (heading, paragraph, list, table, code) with their location. A new format needs one new parser and nothing else. For PDF and DOCX this structure is saved to storage, so changing chunking does not require re-parsing, which is their slowest step.
+
+Two PDF details:
+
+- Docling finds headings but not their level. Numbers such as "2.1.3" supply it, and a heading without a number belongs to the numbered section around it. An unnumbered "References" at the end is therefore placed under the last section.
+- Repeated page headers and footers are left out. A PDF without any text is refused as a scan.
 
 ### Chunking
 
@@ -22,7 +27,7 @@ Every parser returns the same structure: ordered blocks (heading, paragraph, lis
 2. Pack whole blocks to about 400 tokens, 512 at most. Tokens are estimated, because Ollama does not offer the model's tokenizer. Measured against the real count, the estimate is 10 to 30% high for English and French, 74% high for Chinese and 19% low for Hindi. The model accepts far longer input, so this changes chunk sizes slightly and never cuts text.
 3. Split an oversized paragraph at sentence boundaries, with one sentence of overlap. There is no overlap elsewhere.
 4. Keep tables whole when they fit. Otherwise split by rows and repeat the header row.
-5. For CSV, group rows and repeat column names in each chunk.
+5. For CSV, write each row as `City: Rome; Limit: 90`, so that it makes sense wherever the table is split. Group rows to the usual size.
 6. Index each chunk with its document title and heading path prepended, so "Exceptions" under "Refund policy" is findable. The displayed text stays original.
 
 ## 2. Answering a question

@@ -67,7 +67,7 @@ Row-level security covers organization isolation only, plus who may change an ac
 | Reading another user's document | Section 2; 404 for hidden resources | A bug in the one shared rule, so it gets the heaviest testing |
 | Cross-organization leak | Composite foreign keys, row-level security, organization in storage and cache keys | Vector timing side channels, considered negligible |
 | Leak through old chats | Redaction on read, evidence tracked per message | A fact from an uncited passage could remain in an answer |
-| Malicious file | Section 5 | Unknown parser vulnerabilities, contained by the sandbox |
+| Malicious file | Section 5 | Unknown parser vulnerabilities. An attacker could falsify the text of their own file, but reach nothing else |
 | Prompt injection | Section 6 | **Not fully preventable** |
 | Stolen token | Short life, memory only, rotation with reuse detection | An active XSS attack could act within an open tab |
 | XSS | Sanitized Markdown, no raw HTML, strict content security policy | |
@@ -81,11 +81,11 @@ Row-level security covers organization isolation only, plus who may change an ac
 
 1. Size limit enforced while streaming, not from the declared length.
 2. Extension allow-list, and the content signature must match it. The browser's declared type is ignored.
-3. DOCX: limits on entry count, expanded size and compression ratio; external XML entities disabled; macros never run.
+3. DOCX: limits on entry count and expanded size; external XML entities disabled; macros never run.
 4. PDF: page limit; encrypted files rejected; embedded files and scripts ignored.
 5. Storage keys are generated. The user's filename is only ever displayed, escaped.
-6. Parsing runs in a separate process with memory and time limits, as a non-root user, without the worker's credentials in its environment. **Not yet done:** cutting off its network, and running it as a different user than the worker. The text and Markdown parsers are pure Python, so the risk is low, but both are required before the PDF and DOCX parsers.
-7. Files are served through the API after an access check, with `nosniff`, a sandboxing policy, and `attachment` for everything except PDF. The bucket is private.
+6. Files are opened only in the `parser` container, which has its own user, a read-only disk, no passwords, 4 GB of memory, and a network that reaches nothing but the worker. Each file gets a new process with a time limit, so a hostile one cannot see the next. CI tries to reach the other services and the internet from inside it.
+7. Files are served through the API after an access check, with `nosniff`, a sandboxing policy, and always as `attachment`. The bucket is private.
 
 **Why not pre-signed storage links?** They keep working after access is revoked. Proxying costs some bandwidth and makes revocation immediate. If bandwidth becomes a problem, links valid for under a minute are the fallback.
 

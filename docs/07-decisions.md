@@ -78,13 +78,16 @@ Your machine has Python 3.14. The project uses 3.13, installed by `uv`, because 
 
 - **Queue messages carry nothing.** The plan was to send job IDs. A bare wake-up is simpler: one path takes new work, retries and work left by a dead worker.
 - **Text parsers are our own small functions** over `markdown-it-py`, which records the lines each block came from. `charset-normalizer` recognizes older encodings.
+- **The parser is a container, not a process inside the worker.** Containers may not create their own isolated networks without extra privileges, and granting those would weaken the worker. It also keeps PyTorch out of the worker image.
+- **Docling without its OCR, office and web extras,** and with PyTorch's CPU build. Its two models are pinned by revision and built into the image, because the parser cannot download anything.
+- **PDFs download like every other file.** The plan was to display them directly. The web app fetches files with a token anyway, so it can show them without a weaker rule here.
 - **An upload is compared with the latest version, not the active one,** so sending the same file twice while the first is processing is also refused.
 
 ## 4. Architecture review
 
 **Scalability.** The API and workers hold no state and scale by adding processes. PostgreSQL is the ceiling. In order, the remedies are more memory, a read replica for search, partitioning by organization, then a dedicated vector store.
 
-**Security.** The strongest property is one access rule plus independent database isolation. The weakest point is parsing untrusted files, hence the sandbox.
+**Security.** The strongest property is one access rule plus independent database isolation. The weakest point is parsing untrusted files, hence the isolated container.
 
 **Maintainability.** One codebase, one database, few abstractions. The main burden is the number of supporting services, so monitoring is an optional Compose profile.
 

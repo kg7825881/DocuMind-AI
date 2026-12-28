@@ -89,8 +89,8 @@ These numbers are **design targets, not measurements**. Phases 7 and 8 test them
 | NFR-10 | Privacy | No passwords, tokens, questions, answers or document text in logs |
 | NFR-11 | Portability | Runs on a 16 GB laptop with local models, or in the cloud with hosted ones, by configuration |
 
-### Limits (configurable defaults)
-50 MB per file, 1,000 pages per PDF, 200,000 CSV rows, 4,000 characters per question.
+### Limits
+50 MB per file, 500 pages per PDF, 2 million characters per text or CSV file, 4,000 characters per question. The page limit was 1,000 until reading speed was measured in Phase 4: a job must finish within 30 minutes.
 
 ## 6. Out of scope for v1
 

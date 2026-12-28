@@ -12,6 +12,7 @@ flowchart LR
     A --> R[("Redis<br/>broker, cache, rate limits")]
     A --> S[("S3-compatible storage<br/>original files")]
     R --> W["Workers<br/>Celery"]
+    W --> PA["Parser<br/>no network, no passwords"]
     BT["Scheduler<br/>Celery beat"] --> R
     W --> PG
     W --> S
@@ -22,7 +23,8 @@ flowchart LR
 | Process | Responsibility | Scales with |
 |---|---|---|
 | API | Auth, CRUD, retrieval, answer streaming | Concurrent users |
-| Worker | Parsing, chunking, embedding, purging, evaluation runs | Upload volume |
+| Worker | Chunking, embedding, purging, evaluation runs | Upload volume |
+| Parser | Opens uploaded files, one at a time, each in a new process | Upload volume |
 | Scheduler | Periodic sweeps. Exactly one instance | Does not scale |
 | Reranker service | Runs the local cross-encoder. Not needed with a hosted reranker | Query volume |
 
@@ -195,7 +197,7 @@ documind/
 ├── docs/
 ├── backend/
 │   ├── pyproject.toml
-│   ├── Dockerfile              # targets: api, worker
+│   ├── Dockerfile              # targets: api, worker, parser
 │   ├── migrations/             # Alembic
 │   ├── src/documind/
 │   │   ├── api/                # app factory, middleware, error mapping,
@@ -203,6 +205,7 @@ documind/
 │   │   ├── worker/             # Celery app, task entry points, schedule
 │   │   ├── core/               # settings, logging, telemetry, errors
 │   │   ├── db/                 # engine, session, tenant context, tables
+│   │   ├── parser/             # the isolated service that opens files
 │   │   ├── providers/          # llm/ embedding/ reranking/ storage/
 │   │   ├── prompts/            # versioned prompt files
 │   │   └── modules/
@@ -210,7 +213,7 @@ documind/
 │   │       ├── access.py
 │   │       ├── catalog.py
 │   │       ├── audit.py
-│   │       ├── ingestion/      # parsers/ chunking/ pipeline
+│   │       ├── ingestion/      # chunking, pipeline, cleanup
 │   │       ├── retrieval/
 │   │       ├── conversations/
 │   │       ├── evaluation/

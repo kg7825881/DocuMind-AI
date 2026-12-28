@@ -72,13 +72,11 @@ Two rules apply from Phase 2 so these gates stay reachable:
 | 1. Architecture | Approved 2026-12-27 |
 | 2. Foundation | Approved 2026-12-28 |
 | 3. Identity and access | Approved 2026-12-28 |
-| 4. Documents, part 1: TXT and Markdown | Built 2026-12-28, awaiting approval |
-| 4. Documents, part 2: PDF, DOCX, CSV | Not started |
+| 4. Documents, part 1: TXT and Markdown | Approved 2026-12-28 |
+| 4. Documents, part 2: PDF, DOCX, CSV | Built 2026-12-28, awaiting approval |
 
-Carried into part 2 of Phase 4:
+**Measured in Phase 4:** a dense 50-page PDF (the first 50 pages of the Bash manual) was ready in 77 seconds on one worker on a 16 GB M3, against a target of 180 (NFR-4). Reading took 46 seconds in Docker without a GPU, and embedding 353 passages took 30. Reading 158 pages took 223 seconds, so time per page grows somewhat with length. The parser used at most 950 MB of memory.
 
-- Saving the extracted structure to storage. Re-reading text is instant, so it only pays off for PDFs.
-- Page and row locations for chunks, and a parser process without network access (see [06](06-security.md#5-uploads)).
-- Measuring the 3-minute target with a real 50-page PDF.
+To revisit: CI ignores one Pillow advisory (CVE-2026-137940) that has no fix yet and concerns a function nothing here uses. Remove the exception from the `Makefile` once a fixed version is out.
 
 Carried into Phase 5: the approximate vector index, whose settings should be chosen by measuring search.

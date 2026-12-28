@@ -89,7 +89,7 @@ Refresh tokens and links start with the organization's ID, so they can be looked
 
 | Table | Columns | Notes |
 |---|---|---|
-| `chunks` | document_id, version_id, ordinal, content, context_header, heading_path text[], line_start, line_end, token_count, **tsv** generated | Unique (version_id, ordinal). Page and row columns arrive with PDF and CSV |
+| `chunks` | document_id, version_id, ordinal, content, context_header, heading_path text[], line_start, line_end, page_start, page_end, row_start, row_end, token_count, **tsv** generated | Unique (version_id, ordinal). Only the pair that suits the format is filled; Word files have none |
 | `embedding_profiles` | model, dimensions | Prevents comparing vectors from different models. Not organization data |
 | `chunk_embeddings` | chunk_id, profile_id, version_id, embedding `halfvec(1024)` | Primary key (chunk_id, profile_id) |
 
