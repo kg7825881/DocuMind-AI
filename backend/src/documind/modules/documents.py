@@ -24,8 +24,21 @@ from documind.modules.access import (
 )
 from documind.modules.audit import Actor
 
-# Part two of this phase adds PDF, DOCX and CSV.
-MEDIA_TYPES = {".txt": "text/plain", ".md": "text/markdown", ".markdown": "text/markdown"}
+_PDF = "application/pdf"
+_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+MEDIA_TYPES = {
+    ".csv": "text/csv",
+    ".docx": _DOCX,
+    ".markdown": "text/markdown",
+    ".md": "text/markdown",
+    ".pdf": _PDF,
+    ".txt": "text/plain",
+}
+# How these files begin. Anything else must be text. PDF allows some bytes before it.
+_SIGNATURES = {_PDF: b"%PDF-", _DOCX: b"PK\x03\x04"}
+_PDF_HEADER_WITHIN = 1024
+# Worth keeping what was read, instead of reading the file again.
+SLOW_TO_READ = frozenset(_SIGNATURES)
 
 ActiveVersion = aliased(DocumentVersion, name="active_version")
 LatestVersion = aliased(DocumentVersion, name="latest_version")
@@ -63,20 +76,25 @@ def inspect_file(file: IO[bytes], filename: str, tenant_id: UUID) -> ReceivedFil
     file.seek(0)
     digest = hashlib.sha256()
     size = 0
-    is_utf16 = file.read(2) in (b"\xff\xfe", b"\xfe\xff")
+    media_type = MEDIA_TYPES[suffix]
+    start = file.read(_PDF_HEADER_WITHIN)
     file.seek(0)
+    signature = _SIGNATURES.get(media_type)
+    if signature is not None and start:
+        matches = signature in start if media_type == _PDF else start.startswith(signature)
+        if not matches:
+            raise UnsupportedFileError(f"This is not a {suffix} file, despite its name")
+    may_contain_zeros = signature is not None or start[:2] in (b"\xff\xfe", b"\xfe\xff")
     while piece := file.read(1024 * 1024):
         # Text never contains zero bytes, unless it is UTF-16. Programs and images do.
-        if b"\x00" in piece and not is_utf16:
+        if b"\x00" in piece and not may_contain_zeros:
             raise UnsupportedFileError("This is not a text file, despite its name")
         digest.update(piece)
         size += len(piece)
     file.seek(0)
     if size == 0:
         raise InvalidInputError("This file is empty", code="empty_file")
-    return ReceivedFile(
-        name, MEDIA_TYPES[suffix], size, digest.digest(), new_storage_key(tenant_id)
-    )
+    return ReceivedFile(name, media_type, size, digest.digest(), new_storage_key(tenant_id))
 
 
 def new_storage_key(tenant_id: UUID) -> str:

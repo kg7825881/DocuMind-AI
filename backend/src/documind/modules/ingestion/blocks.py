@@ -4,6 +4,8 @@ from dataclasses import asdict, dataclass
 from typing import Any, Literal, Self
 
 BlockKind = Literal["heading", "paragraph", "list", "table", "code"]
+# What a position counts. Word files have none: their pages depend on the printer.
+Unit = Literal["line", "page", "row"]
 
 
 class DocumentError(Exception):
@@ -22,9 +24,10 @@ class DocumentError(Exception):
 class Block:
     kind: BlockKind
     text: str
-    line_start: int
-    line_end: int
+    start: int | None
+    end: int | None
     level: int = 0  # headings only: 1 is the highest
+    unit: Unit | None = "line"
 
     def to_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -32,3 +35,18 @@ class Block:
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> Self:
         return cls(**data)
+
+
+@dataclass(frozen=True)
+class Extraction:
+    """Everything read from a file, in order."""
+
+    blocks: list[Block]
+    page_count: int | None = None
+
+    def to_json(self) -> dict[str, Any]:
+        return {"blocks": [b.to_json() for b in self.blocks], "page_count": self.page_count}
+
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> Self:
+        return cls([Block.from_json(block) for block in data["blocks"]], data["page_count"])

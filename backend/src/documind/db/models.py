@@ -195,6 +195,9 @@ class DocumentVersion(Base):
     sha256: Mapped[bytes]
     # Empty once an old version's file has been removed.
     storage_key: Mapped[str | None]
+    # What was read from a PDF or Word file, so that it need not be read again.
+    extracted_key: Mapped[str | None]
+    page_count: Mapped[int | None]
     chunk_count: Mapped[int | None]
     error_code: Mapped[str | None]
     error_detail: Mapped[str | None]
@@ -235,6 +238,10 @@ class Chunk(Base):
     heading_path: Mapped[list[str]] = mapped_column(ARRAY(Text))
     line_start: Mapped[int | None]
     line_end: Mapped[int | None]
+    page_start: Mapped[int | None]
+    page_end: Mapped[int | None]
+    row_start: Mapped[int | None]
+    row_end: Mapped[int | None]
     token_count: Mapped[int]
     tsv: Mapped[str] = mapped_column(TSVECTOR, server_default=FetchedValue(), deferred=True)
 

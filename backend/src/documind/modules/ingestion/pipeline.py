@@ -1,5 +1,8 @@
 """Turns an uploaded version into searchable chunks, then makes it the active one."""
 
+import asyncio
+import io
+import json
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -8,6 +11,7 @@ from sqlalchemy import Uuid, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from documind.core.settings import Settings
 from documind.db.database import Database
 from documind.db.models import (
     EMBEDDING_DIMENSIONS,
@@ -17,11 +21,11 @@ from documind.db.models import (
     DocumentVersion,
     EmbeddingProfile,
 )
-from documind.modules import jobs
+from documind.modules import documents, jobs
 from documind.modules.access import bump_knowledge_epoch
-from documind.modules.ingestion.blocks import DocumentError
+from documind.modules.ingestion.blocks import DocumentError, Extraction
 from documind.modules.ingestion.chunking import ChunkDraft, chunk
-from documind.modules.ingestion.sandbox import parse
+from documind.modules.ingestion.reading import read_file
 from documind.modules.jobs import Claim, LeaseLostError
 from documind.providers.embedding import Embedder
 from documind.providers.storage import BlobStorage
@@ -34,6 +38,7 @@ class Services:
     database: Database
     storage: BlobStorage
     embedder: Embedder
+    settings: Settings
 
 
 async def ingest(services: Services, claim: Claim) -> None:
@@ -56,11 +61,13 @@ async def ingest(services: Services, claim: Claim) -> None:
         raise DocumentError("file_removed", "The original file is no longer stored")
 
     # No transaction is open during the slow parts.
-    data = await services.storage.read(version.storage_key)
-    blocks = await parse(data, version.media_type)
+    extraction = await jobs.keep(services.database, claim, _extract(services, version))
     async with jobs.holding(services.database, claim) as db:
-        await _set_stage(db, version.id, "chunking")
-    drafts = chunk(blocks)
+        await _set_stage(db, version.id, "chunking", page_count=extraction.page_count)
+    if version.extracted_key is None and version.media_type in documents.SLOW_TO_READ:
+        await _save_extraction(services, claim, version, extraction)
+    # In a thread, because a long document would otherwise block lease renewals.
+    drafts = await asyncio.to_thread(chunk, extraction.blocks)
     if not drafts:
         raise DocumentError("no_text", "No text was found in this file")
 
@@ -80,7 +87,29 @@ async def ingest(services: Services, claim: Claim) -> None:
     await _activate(services.database, claim, version)
 
 
-async def _set_stage(db: AsyncSession, version_id: UUID, stage: str, **values: int) -> None:
+async def _extract(services: Services, version: DocumentVersion) -> Extraction:
+    if version.extracted_key is not None:
+        return Extraction.from_json(json.loads(await services.storage.read(version.extracted_key)))
+    data = await services.storage.read(documents.stored_file(version))
+    return await read_file(services.settings, data, version.media_type)
+
+
+async def _save_extraction(
+    services: Services, claim: Claim, version: DocumentVersion, extraction: Extraction
+) -> None:
+    key = documents.new_storage_key(version.tenant_id)
+    content = json.dumps(extraction.to_json()).encode()
+    # The file first. If this stops in between, the daily sweep removes it.
+    await services.storage.save(key, io.BytesIO(content))
+    async with jobs.holding(services.database, claim) as db:
+        await db.execute(
+            update(DocumentVersion)
+            .where(DocumentVersion.id == version.id)
+            .values(extracted_key=key)
+        )
+
+
+async def _set_stage(db: AsyncSession, version_id: UUID, stage: str, **values: int | None) -> None:
     await db.execute(
         update(DocumentVersion)
         .where(DocumentVersion.id == version_id)
@@ -126,8 +155,12 @@ async def _save(
                 "content": draft.content,
                 "context_header": draft.header(title),
                 "heading_path": list(draft.heading_path),
-                "line_start": draft.line_start,
-                "line_end": draft.line_end,
+                # Every row must name the same columns, or only the first row's are used.
+                **{
+                    f"{unit}_{side}": place if draft.unit == unit else None
+                    for unit in ("line", "page", "row")
+                    for side, place in (("start", draft.start), ("end", draft.end))
+                },
                 "token_count": draft.token_count,
             }
             for ordinal, (chunk_id, draft) in enumerate(

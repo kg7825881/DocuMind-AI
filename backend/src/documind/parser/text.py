@@ -1,13 +1,9 @@
-"""Parsers for text formats, and the program that runs them in isolation.
+"""Readers for text formats."""
 
-``python -m documind.modules.ingestion.parsers MEDIA_TYPE`` reads a file from
-standard input and writes its blocks as JSON.
-"""
-
-import json
+import csv
+import io
+import itertools
 import re
-import resource
-import sys
 import unicodedata
 
 from charset_normalizer import from_bytes
@@ -17,8 +13,6 @@ from documind.modules.ingestion.blocks import Block, BlockKind, DocumentError
 
 # About 700 pages. More could exceed the time a worker may spend on one job.
 MAX_CHARACTERS = 2_000_000
-TIME_LIMIT_SECONDS = 120
-_MEMORY_LIMIT_BYTES = 2 * 1024**3
 
 _BYTE_ORDER_MARKS = {
     b"\xef\xbb\xbf": "utf-8-sig",
@@ -118,21 +112,40 @@ def parse_markdown(text: str) -> list[Block]:
     return blocks
 
 
-PARSERS = {"text/plain": parse_text, "text/markdown": parse_markdown}
+def parse_csv(text: str) -> list[Block]:
+    """One line per row, naming the column of every value.
+
+    A row then makes sense on its own, wherever the table is split. Row 1 holds the
+    column names, as it would in a spreadsheet.
+    """
+    # Quoted cells may be long, but not longer than the whole file.
+    csv.field_size_limit(MAX_CHARACTERS)
+    rows = csv.reader(io.StringIO(text), delimiter=_delimiter(text))
+    columns = [_one_line(name) for name in next(rows, [])]
+    lines: list[str] = []
+    for row in rows:
+        names = columns + [f"Column {n}" for n in range(len(columns) + 1, len(row) + 1)]
+        cells = ((name, _one_line(cell)) for name, cell in zip(names, row, strict=False))
+        lines.append("; ".join(f"{name}: {cell}" if name else cell for name, cell in cells if cell))
+    if not any(lines):
+        return [Block("list", "; ".join(filter(None, columns)), 1, 1, unit="row")]
+    # Repeating names could make a small file enormous.
+    if sum(map(len, lines)) > 2 * MAX_CHARACTERS:
+        raise DocumentError("too_long", "The table is too large. Split it into smaller files")
+    return [Block("list", "\n".join(lines), 2, len(lines) + 1, unit="row")]
 
 
-def main() -> None:
-    # A hostile file can at worst exhaust this process, not the worker.
-    resource.setrlimit(resource.RLIMIT_CPU, (TIME_LIMIT_SECONDS, TIME_LIMIT_SECONDS))
-    if sys.platform == "linux":
-        resource.setrlimit(resource.RLIMIT_AS, (_MEMORY_LIMIT_BYTES, _MEMORY_LIMIT_BYTES))
-    try:
-        blocks = PARSERS[sys.argv[1]](decode(sys.stdin.buffer.read()))
-        result: dict[str, object] = {"blocks": [block.to_json() for block in blocks]}
-    except DocumentError as error:
-        result = {"error": {"code": error.code, "detail": error.detail}}
-    json.dump(result, sys.stdout)
+def _one_line(cell: str) -> str:
+    return " ".join(cell.split())
 
 
-if __name__ == "__main__":
-    main()
+def _delimiter(text: str) -> str:
+    """The separator that splits the first rows most consistently."""
+
+    def score(delimiter: str) -> tuple[int, int]:
+        sample = itertools.islice(csv.reader(io.StringIO(text), delimiter=delimiter), 20)
+        widths = [len(row) for row in sample if row]
+        width = min(widths, default=0)
+        return (widths.count(width) if width > 1 else 0, width)
+
+    return max(",;\t|", key=score)

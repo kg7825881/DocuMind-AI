@@ -5,6 +5,7 @@ The worker is run step by step, so that a test controls exactly when each job ha
 
 import asyncio
 import io
+import threading
 import time
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
@@ -21,11 +22,13 @@ from documind.core.settings import ApiSettings, Settings
 from documind.db.database import Database
 from documind.modules import jobs
 from documind.modules.ingestion import cleanup, pipeline, runner
+from documind.parser.server import ParserServer
 from documind.providers.embedding import Embedder
 from documind.providers.storage import BlobStorage
 from tests.embedding_server import EmbeddingServer, embed
 from tests.integration.conftest import DatabaseUrls
 from tests.integration.world import Person, World
+from tests.unit.test_parser import word_file
 
 HANDBOOK = b"""# Handbook
 
@@ -47,6 +50,15 @@ def embeddings() -> Iterator[EmbeddingServer]:
     server.start()
     yield server
     server.shutdown()
+
+
+@pytest.fixture(scope="module")
+def parser_url() -> Iterator[str]:
+    server = ParserServer("127.0.0.1", 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+    server.server_close()
 
 
 @dataclass
@@ -79,6 +91,7 @@ async def worker(
     storage_settings: ApiSettings,
     database_urls: DatabaseUrls,
     embeddings: EmbeddingServer,
+    parser_url: str,
 ) -> Worker:
     embeddings.failing, embeddings.dimensions = False, None
     await world.sql("DELETE FROM jobs")  # left by other tests
@@ -87,6 +100,7 @@ async def worker(
             "database_url": SecretStr(database_urls.worker),
             "embedding_base_url": embeddings.url,
             "embedding_batch_size": 2,
+            "parser_url": parser_url,
         }
     )
     return Worker(settings, world)
@@ -227,7 +241,10 @@ async def test_chunks_are_searchable_by_title_heading_and_meaning(
 @pytest.mark.parametrize(
     ("name", "content", "status", "code"),
     [
-        ("report.pdf", b"%PDF-1.7", 415, "unsupported_file"),
+        ("page.pdf", b"<html>", 415, "unsupported_file"),
+        ("old.docx", b"\xd0\xcf\x11\xe0 Word 97", 415, "unsupported_file"),
+        ("table.csv", b"PK\x03\x04\x00", 415, "unsupported_file"),
+        ("empty.pdf", b"", 422, "empty_file"),
         ("script.md.exe", b"hello", 415, "unsupported_file"),
         ("program.txt", b"MZ\x90\x00\x03", 415, "unsupported_file"),
         ("empty.txt", b"", 422, "empty_file"),
@@ -279,6 +296,7 @@ async def test_repeating_an_upload_with_the_same_key_creates_it_once(
 
 async def test_a_queue_outage_does_not_slow_uploads(library: Library) -> None:
     """Redis is unreachable in all of these tests."""
+    await library.add()  # the first file ever stored takes seconds, whatever the queue does
     started = time.monotonic()
     await library.add()
     assert time.monotonic() - started < 1
@@ -299,6 +317,87 @@ async def test_a_file_without_text_fails_with_a_reason(library: Library, worker:
     await worker.finish()
     latest = (await library.get(document))["latest_version"]
     assert (latest["status"], latest["error_code"]) == ("failed", "no_text")
+
+
+async def test_csv_answers_can_cite_rows(library: Library, worker: Worker) -> None:
+    document = await library.add(b"City,Limit\nRome,90\nOslo,140\n", "limits.csv")
+    await worker.finish()
+    preview = (await library.call("GET", f"{document}/versions/1/preview")).json()["items"]
+    assert [(p["content"], p["row_start"], p["row_end"], p["line_start"]) for p in preview] == [
+        ("City: Rome; Limit: 90\nCity: Oslo; Limit: 140", 2, 3, None)
+    ]
+
+
+async def test_a_word_file_is_read_only_once(
+    library: Library, worker: Worker, app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = word_file()
+    document = await library.add(file, "travel.docx")
+    await worker.finish()
+    assert await library.user_reads(document) == file
+    assert len(await stored_files(app.state.storage, library)) == 2, "the file and its text"
+
+    await library.call("DELETE", document)
+    await worker.finish()
+    assert await library.chunks(document) == []
+
+    async def unexpected(*_: Any) -> None:
+        raise AssertionError("read again")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pipeline, "read_file", unexpected)
+        await library.call("POST", f"{document}/restore")
+        await worker.skip_waiting()
+        await worker.finish()
+    assert len(await library.chunks(document)) == 2
+
+    app.state.settings.deleted_retention_days = 0
+    await library.call("DELETE", document)
+    await worker.finish()
+    assert await stored_files(app.state.storage, library) == set()
+
+
+async def test_a_parser_outage_is_retried_then_reported(library: Library, worker: Worker) -> None:
+    working = worker.settings
+    worker.settings = working.model_copy(update={"parser_url": "http://127.0.0.1:9"})
+    document = await library.add()
+    for _ in range(jobs.MAX_ATTEMPTS):
+        await worker.skip_waiting()
+        await worker.finish()
+    latest = (await library.get(document))["latest_version"]
+    assert (latest["status"], latest["error_code"]) == ("failed", "parser_unavailable")
+
+    worker.settings = working
+    await library.call("POST", f"{document}/versions/1/retry")
+    await worker.finish()
+    assert await library.user_reads(document) == HANDBOOK
+
+
+async def test_a_slow_file_keeps_its_job_and_stops_when_deleted(
+    library: Library, worker: Worker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    document = await library.add()
+    started, stopped = asyncio.Event(), asyncio.Event()
+
+    async def endless(*_: Any) -> None:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    monkeypatch.setattr(jobs, "RENEW_SECONDS", 0.05)
+    monkeypatch.setattr(pipeline, "read_file", endless)
+    lease = "SELECT max(lease_expires_at) FROM jobs WHERE status = 'running'"
+    async with asyncio.timeout(20), asyncio.TaskGroup() as tasks:
+        tasks.create_task(worker.finish())
+        await started.wait()
+        first = await library.world.sql(lease)
+        while await library.world.sql(lease) == first:  # noqa: ASYNC110
+            await asyncio.sleep(0.02)
+        assert not stopped.is_set()
+        await library.call("DELETE", document)
+    assert stopped.is_set()
 
 
 # --- Replacing --------------------------------------------------------------
@@ -417,7 +516,7 @@ class Killed(BaseException):
     """Like a killed process: nothing gets the chance to clean up or report."""
 
 
-@pytest.mark.parametrize("stage", ["parse", "chunk", "_save", "_activate"])
+@pytest.mark.parametrize("stage", ["read_file", "chunk", "_save", "_activate"])
 @pytest.mark.parametrize("moment", ["before", "after"])
 async def test_a_killed_worker_loses_and_repeats_nothing(
     library: Library,
@@ -463,7 +562,7 @@ async def test_a_job_that_keeps_killing_workers_is_given_up(
     async def killed(*_: Any) -> None:
         raise Killed
 
-    monkeypatch.setattr(pipeline, "parse", killed)
+    monkeypatch.setattr(pipeline, "read_file", killed)
     for _ in range(jobs.MAX_ATTEMPTS):
         with pytest.raises(Killed):
             await worker.step()
@@ -619,11 +718,17 @@ async def test_erasing_removes_every_trace(library: Library, worker: Worker, app
 
 
 async def test_only_old_files_without_a_version_are_removed(
-    library: Library, worker_database: Database, app: FastAPI, monkeypatch: pytest.MonkeyPatch
+    library: Library,
+    worker: Worker,
+    worker_database: Database,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     storage: BlobStorage = app.state.storage
-    await library.add()
+    await library.add(word_file(), "travel.docx")
+    await worker.finish()
     known = await stored_files(storage, library)
+    assert len(known) == 2, "the file and the text read from it"
     orphan = f"{library.admin.tenant_id}/{uuid4().hex}"
     await storage.save(orphan, io.BytesIO(b"x"))
     await cleanup.delete_orphaned_files(worker_database, storage)

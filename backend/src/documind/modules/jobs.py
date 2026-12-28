@@ -11,7 +11,8 @@ Lock order everywhere is organization, document, job, version. Keep to it, or tw
 transactions can block each other.
 """
 
-from collections.abc import AsyncIterator, Collection
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Collection
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import timedelta
@@ -25,6 +26,7 @@ from documind.db.database import Database
 from documind.db.models import Job, JobType
 
 LEASE = timedelta(minutes=5)
+RENEW_SECONDS = 30.0
 MAX_ATTEMPTS = 5
 _FIRST_RETRY = timedelta(seconds=30)
 _LONGEST_RETRY = timedelta(hours=1)
@@ -132,6 +134,19 @@ async def holding(database: Database, claim: Claim) -> AsyncIterator[AsyncSessio
     async with database.tenant_session(claim.tenant_id) as db:
         await hold(db, claim)
         yield db
+
+
+async def keep[Result](database: Database, claim: Claim, work: Awaitable[Result]) -> Result:
+    """Wait for slow work, renewing the lease, and stop the work if the job is lost."""
+    task = asyncio.ensure_future(work)
+    try:
+        while not (await asyncio.wait({task}, timeout=RENEW_SECONDS))[0]:
+            async with holding(database, claim):
+                pass
+        return task.result()
+    finally:
+        task.cancel()
+        await asyncio.wait({task})  # so that nothing is left running behind the next job
 
 
 async def finish(db: AsyncSession, claim: Claim) -> None:

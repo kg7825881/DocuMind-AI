@@ -43,6 +43,28 @@ dev = [
     "testcontainers[postgres,redis]>=4.16.0",
 ]
 
+# Only in the image that reads PDF and Word files. PyTorch makes these large.
+parser = [
+    "docling-slim[convert-core,format-docx,format-pdf,models-local]>=2.159.2",
+    "docling-ibm-models[opencv-python-headless]>=4.0.6",
+    "torch>=2.16.0",
+    "torchvision>=0.25",
+]
+
+[tool.uv]
+# So that tests, type checks and security checks cover the parser too.
+default-groups = ["dev", "parser"]
+
+[tool.uv.sources]
+# Builds without GPU libraries, which would add gigabytes to the image.
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
 [project.scripts]
 documind = "documind.cli:main"
 
@@ -68,8 +90,12 @@ packages = ["documind"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["celery.*", "zxcvbn.*"]
+module = ["celery.*", "pypdfium2.*", "zxcvbn.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["docling_core.*"]
+implicit_reexport = true
 
 [[tool.mypy.overrides]]
 module = ["documind.worker.*"]

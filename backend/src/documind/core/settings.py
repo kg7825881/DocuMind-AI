@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     embedding_timeout_seconds: float = Field(default=120, gt=0)
     embedding_batch_size: int = Field(default=8, ge=1)
 
+    # The isolated service that opens uploaded files.
+    parser_url: str = "http://parser:8080"
+
     # Deleted documents can be restored for this long. Zero erases them right away.
     deleted_retention_days: int = Field(default=30, ge=0)
     # Files of replaced versions that are kept, so they can be restored.

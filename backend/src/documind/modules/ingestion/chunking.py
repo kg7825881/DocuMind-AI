@@ -2,9 +2,9 @@
 
 import re
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from documind.modules.ingestion.blocks import Block
+from documind.modules.ingestion.blocks import Block, Unit
 
 TARGET_TOKENS = 400
 MAX_TOKENS = 512
@@ -37,8 +37,9 @@ def estimate_tokens(text: str) -> int:
 class ChunkDraft:
     content: str
     heading_path: tuple[str, ...]
-    line_start: int
-    line_end: int
+    start: int | None
+    end: int | None
+    unit: Unit | None
     token_count: int
 
     def header(self, title: str) -> str:
@@ -104,12 +105,17 @@ def _pack(section: _Section) -> Iterator[ChunkDraft]:
 def _draft(blocks: list[Block], path: tuple[str, ...]) -> ChunkDraft:
     content = "\n\n".join(block.text for block in blocks)
     return ChunkDraft(
-        content, path, blocks[0].line_start, blocks[-1].line_end, estimate_tokens(content)
+        content,
+        path,
+        blocks[0].start,
+        blocks[-1].end,
+        blocks[0].unit,
+        estimate_tokens(content),
     )
 
 
 def _split(block: Block) -> Iterator[Block]:
-    """Split one oversized block, keeping track of the lines each piece came from."""
+    """Split one oversized block, keeping track of the lines or rows each piece came from."""
     if block.kind in ("table", "code", "list"):
         units = block.text.splitlines(keepends=True)
     else:
@@ -118,7 +124,7 @@ def _split(block: Block) -> Iterator[Block]:
     repeated = "".join(units[:2]) if block.kind == "table" else ""
     budget = TARGET_TOKENS - min(estimate_tokens(repeated), TARGET_TOKENS // 2)
 
-    line = block.line_start
+    line = block.start or 0
     piece: list[str] = []
     size = 0
     piece_line = line
@@ -126,8 +132,10 @@ def _split(block: Block) -> Iterator[Block]:
 
     def finish() -> Block:
         text = "".join(piece).rstrip()
-        last = piece_line + text.count("\n")
-        return Block(block.kind, text if is_first else repeated + text, piece_line, last)
+        content = text if is_first else repeated + text
+        if block.unit not in ("line", "row"):  # the position does not follow the text
+            return replace(block, text=content)
+        return replace(block, text=content, start=piece_line, end=piece_line + text.count("\n"))
 
     for unit in (part for whole in units for part in _shorten(whole, budget)):
         tokens = estimate_tokens(unit)

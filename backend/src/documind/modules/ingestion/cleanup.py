@@ -1,5 +1,6 @@
 """Removes what is no longer needed. Every step can safely run again."""
 
+import itertools
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -45,7 +46,11 @@ async def purge(
             if is_deleted
             else (
                 await db.execute(
-                    select(DocumentVersion.id, DocumentVersion.storage_key)
+                    select(
+                        DocumentVersion.id,
+                        DocumentVersion.storage_key,
+                        DocumentVersion.extracted_key,
+                    )
                     .where(
                         DocumentVersion.document_id == claim.target_id,
                         DocumentVersion.status.in_(("superseded", "failed")),
@@ -55,7 +60,7 @@ async def purge(
                 )
             ).all()
         )
-    for version_id, key in old_files:
+    for version_id, key, extracted_key in old_files:
         if key is None:
             continue
         # The reference goes first. If this stops halfway, the daily sweep finds the file.
@@ -67,11 +72,13 @@ async def purge(
                     # Not if an admin has asked to retry it meanwhile.
                     DocumentVersion.status.in_(("superseded", "failed")),
                 )
-                .values(storage_key=None)
+                .values(storage_key=None, extracted_key=None)
                 .returning(DocumentVersion.id)
             )
         if removed is not None:
             await storage.delete(key)
+            if extracted_key is not None:
+                await storage.delete(extracted_key)
     async with database.tenant_session(claim.tenant_id) as db:
         await jobs.finish(db, claim)
 
@@ -86,12 +93,12 @@ async def erase(database: Database, storage: BlobStorage, claim: Claim) -> None:
         await jobs.finish(db, claim)
         if document is None or document.deleted_at is None:
             return
-        keys = await db.scalars(
-            select(DocumentVersion.storage_key).where(
-                DocumentVersion.document_id == document.id, DocumentVersion.storage_key.is_not(None)
+        files = await db.execute(
+            select(DocumentVersion.storage_key, DocumentVersion.extracted_key).where(
+                DocumentVersion.document_id == document.id
             )
         )
-        for key in keys.all():
+        for key in itertools.chain.from_iterable(files.all()):
             if key is not None:
                 await storage.delete(key)
         # Versions and chunks go with it.
@@ -122,12 +129,10 @@ async def delete_orphaned_files(database: Database, storage: BlobStorage) -> int
             by_tenant.setdefault(tenant_id, set()).add(key)
         for tenant_id, stored in by_tenant.items():
             async with database.tenant_session(tenant_id) as db:
-                known = await db.scalars(
-                    select(DocumentVersion.storage_key).where(
-                        DocumentVersion.storage_key.in_(stored)
-                    )
-                )
-                orphans = stored - set(known)
+                orphans = set(stored)
+                for column in (DocumentVersion.storage_key, DocumentVersion.extracted_key):
+                    known = await db.scalars(select(column).where(column.in_(stored)))
+                    orphans -= set(known)
             for key in orphans:
                 await storage.delete(key)
                 removed += 1

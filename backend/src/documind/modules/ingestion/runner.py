@@ -7,6 +7,7 @@ from documind.db.database import Database
 from documind.modules import jobs
 from documind.modules.ingestion import cleanup, pipeline
 from documind.modules.ingestion.blocks import DocumentError
+from documind.modules.ingestion.reading import ParserUnavailableError
 from documind.modules.jobs import Claim, LeaseLostError
 from documind.providers.embedding import Embedder, EmbeddingError
 from documind.providers.storage import BlobStorage
@@ -49,7 +50,8 @@ async def _run(settings: Settings, database: Database, claim: Claim) -> None:
             if claim.attempt > jobs.MAX_ATTEMPTS:
                 raise DocumentError("processing_failed", "Processing stopped repeatedly")
             async with Embedder(settings) as embedder:
-                await pipeline.ingest(pipeline.Services(database, storage, embedder), claim)
+                services = pipeline.Services(database, storage, embedder, settings)
+                await pipeline.ingest(services, claim)
         case "purge":
             await cleanup.purge(database, storage, claim, kept_versions=settings.kept_versions)
         case "erase":
@@ -66,6 +68,8 @@ async def _handle_failure(database: Database, claim: Claim, error: Exception) ->
     if claim.type == "ingest" and claim.attempt >= jobs.MAX_ATTEMPTS:
         if isinstance(error, EmbeddingError):
             code, detail = "embedding_unavailable", "The embedding service did not respond"
+        elif isinstance(error, ParserUnavailableError):
+            code, detail = "parser_unavailable", "The service that reads files did not respond"
         else:
             code, detail = "processing_failed", "Something went wrong on our side"
         await pipeline.give_up(database, claim, code, detail)

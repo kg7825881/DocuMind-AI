@@ -139,6 +139,7 @@ class VersionView(BaseModel):
     filename: str
     media_type: str
     size_bytes: int
+    page_count: int | None
     chunk_count: int | None
     error_code: str | None
     error_detail: str | None
@@ -168,6 +169,10 @@ class ChunkView(BaseModel):
     heading_path: list[str]
     line_start: int | None
     line_end: int | None
+    page_start: int | None
+    page_end: int | None
+    row_start: int | None
+    row_end: int | None
     token_count: int
     content: str
 

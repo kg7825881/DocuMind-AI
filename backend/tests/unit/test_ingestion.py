@@ -2,10 +2,9 @@
 
 import pytest
 
-from documind.modules.ingestion import sandbox
 from documind.modules.ingestion.blocks import Block, DocumentError
 from documind.modules.ingestion.chunking import MAX_TOKENS, chunk, estimate_tokens
-from documind.modules.ingestion.parsers import decode, parse_markdown, parse_text
+from documind.parser.text import decode, parse_markdown, parse_text
 
 
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16", "cp1252"])
@@ -89,41 +88,16 @@ def test_long_blocks_are_split_without_losing_text_or_place(text: str) -> None:
     for draft in drafts:
         assert estimate_tokens(draft.content) <= MAX_TOKENS
         last_line = draft.content.split("\n")[-1].strip()
-        assert last_line in lines[draft.line_end - 1]
-    assert drafts[-1].line_end == len(lines)
+        assert last_line in lines[draft.end - 1]
+    assert drafts[-1].end == len(lines)
 
 
 def test_every_part_of_a_table_repeats_its_header() -> None:
     drafts = chunk(parse_markdown(TABLE))
     assert all(d.content.startswith("| id | name |\n|---|---|\n|") for d in drafts)
-    assert drafts[1].line_start == drafts[0].line_end + 1
+    assert drafts[1].start == drafts[0].end + 1
 
 
 def test_split_paragraphs_overlap_by_one_sentence() -> None:
     first, second, *_ = chunk(parse_markdown(SENTENCES))
     assert second.content.startswith(first.content.rsplit(". ", 1)[1])
-
-
-async def test_parsing_happens_without_the_workers_secrets(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    given: dict[str, object] = {}
-    start = sandbox.asyncio.create_subprocess_exec
-
-    async def spy(*args: str, **options: object) -> object:
-        given.update(options)
-        return await start(*args, **options)  # type: ignore[arg-type]
-
-    monkeypatch.setattr(sandbox.asyncio, "create_subprocess_exec", spy)
-    assert await sandbox.parse(b"hello", "text/plain") == [Block("paragraph", "hello", 1, 1)]
-    assert given["env"] == {}
-
-
-async def test_a_parser_that_crashes_or_hangs_is_contained(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    with pytest.raises(DocumentError, match="too_complex"):
-        await sandbox.parse(b"x", "unknown/type")
-    monkeypatch.setattr(sandbox, "TIME_LIMIT_SECONDS", 0.01)
-    with pytest.raises(DocumentError, match="too_complex"):
-        await sandbox.parse(b"x", "text/plain")
