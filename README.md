@@ -2,11 +2,11 @@
 
 A multi-document assistant that answers questions from an organization's own files, respects who may read what, and cites its sources.
 
-**Status: Phases 1 (architecture) and 2 (foundation) are approved. Phase 3 (identity and access) is built and awaiting approval. It works through the API; screens arrive in Phase 6. Documents cannot be uploaded yet, and chat is not built.**
+**Status: Phases 1 to 3 are approved. Phase 4 (documents) is half built: text and Markdown files can be uploaded, replaced, restored and deleted, and are prepared for search. PDF, Word and CSV come next. Everything works through the API; screens arrive in Phase 6, and asking questions in Phase 5.**
 
 ## Quick start
 
-With Docker running:
+With Docker running, and [Ollama](https://ollama.com) with the `qwen3-embedding:0.6b` model for processing documents:
 
 ```bash
 make up
