@@ -124,6 +124,8 @@ services:
       migrate: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
       init-storage: {condition: service_completed_successfully}
+      parser: {condition: service_healthy}
+    networks: [default, isolated]
     healthcheck:
       # Answers only if the worker is connected to the queue and processing.
       test: ["CMD-SHELL", "celery --app documind.worker.app:celery_app inspect ping --destination celery@$$HOSTNAME --timeout 5"]
@@ -135,6 +137,22 @@ services:
     stop_grace_period: 60s
     restart: unless-stopped
     <<: [*hardening, *host-access]
+
+  # Opens untrusted files, so it gets no passwords and no way to reach anything.
+  parser:
+    build: {context: backend, target: parser}
+    image: documind-parser
+    networks: [isolated]
+    # Reading a page needs PyTorch. A file that needs more than this is refused.
+    mem_limit: 4g
+    pids_limit: 512
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8080', timeout=2)"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+    restart: unless-stopped
+    <<: *hardening
 
   # Exactly one, or everything would be scheduled twice.
   scheduler:
@@ -155,6 +173,13 @@ services:
       api: {condition: service_healthy}
     restart: unless-stopped
     <<: *hardening
+
+networks:
+  # Only the worker and the parser. No route to the internet, or to this computer.
+  isolated:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
 
 volumes:
   postgres:
