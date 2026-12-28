@@ -88,7 +88,29 @@ def wait(what: str, seconds: float, done: Callable[[], bool]) -> None:
     print(f"ok    {what} ({time.monotonic() - started:.1f} s)", flush=True)
 
 
+def check_parser_is_isolated() -> None:
+    """Try, from inside the parser, what a hostile file could try."""
+    attempt = """
+import os, socket
+def reaches(host, port):
+    try:
+        socket.create_connection((host, port), 3).close()
+        return True
+    except OSError:
+        return False
+places = [("postgres", 5432), ("storage", 8333), ("redis", 6379), ("api", 8000),
+          ("host.docker.internal", 11434), ("172.17.0.1", 22), ("1.1.1.1", 443)]
+assert reaches("127.0.0.1", 8080), "the test itself does not work"
+assert not [place for place in places if reaches(*place)], "it reached another service"
+assert not [name for name in os.environ if "PASSWORD" in name or "SECRET" in name or "URL" in name]
+assert os.getuid() == 10002
+"""
+    run("docker", "compose", "exec", "-T", "parser", "python", "-c", attempt)
+    print("ok    the parser reaches no other service and holds no passwords")
+
+
 def main() -> None:
+    check_parser_is_isolated()
     api = Api()
     name = f"docs{int(time.time())}"
     email = f"{name}@example.com"
@@ -115,6 +137,25 @@ def main() -> None:
 
     wait("an upload is processed", 90, lambda: active(1))
     assert api.call("GET", f"{path}/content", 200) == first
+
+    report = (ROOT / "backend/tests/files/report.pdf").read_bytes()
+    uploaded = api.call("POST", "/documents", 202, form("r.pdf", report, collection_id=collection))
+    pdf = f"/documents/{uploaded['id']}"
+
+    def is_read() -> bool:
+        latest = api.call("GET", pdf, 200)["latest_version"]
+        if latest["status"] == "failed":
+            raise SystemExit(f"FAIL  processing: {latest}")
+        return bool(latest["status"] == "active")
+
+    wait("a PDF is processed", 180, is_read)
+    assert api.call("GET", pdf, 200)["latest_version"]["page_count"] == 2
+    passages = api.call("GET", f"{pdf}/versions/1/preview", 200)["items"]
+    regions = next(p for p in passages if p["heading_path"] == ["Regions"])
+    assert (regions["page_start"], regions["page_end"]) == (2, 2)
+    assert "| North | 1200 | 14 |" in regions["content"]
+    assert not any("Acme internal" in p["content"] for p in passages), "page footers are noise"
+    print("ok    its table and page numbers are right")
 
     text = "\n\n".join(
         f"Rule {n}: item {n} may be returned in {n} days." for n in range(PARAGRAPHS)
