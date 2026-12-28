@@ -1,0 +1,144 @@
+name: documind
+
+x-backend-environment: &backend-environment
+  DOCUMIND_ENVIRONMENT: ${DOCUMIND_ENVIRONMENT:?run make env}
+  DOCUMIND_LOG_LEVEL: ${DOCUMIND_LOG_LEVEL:-INFO}
+  DOCUMIND_BROKER_URL: redis://:${REDIS_PASSWORD:?}@redis:6379/0
+  DOCUMIND_CACHE_URL: redis://:${REDIS_PASSWORD:?}@redis:6379/1
+  DOCUMIND_S3_ENDPOINT_URL: http://storage:8333
+  DOCUMIND_S3_BUCKET: ${DOCUMIND_S3_BUCKET:?}
+  DOCUMIND_S3_ACCESS_KEY_ID: ${DOCUMIND_S3_ACCESS_KEY_ID:?}
+  DOCUMIND_S3_SECRET_ACCESS_KEY: ${DOCUMIND_S3_SECRET_ACCESS_KEY:?}
+
+x-hardening: &hardening
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg18
+    environment:
+      POSTGRES_DB: documind
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?}
+      DOCUMIND_OWNER_PASSWORD: ${DOCUMIND_OWNER_PASSWORD:?}
+      DOCUMIND_API_PASSWORD: ${DOCUMIND_API_PASSWORD:?}
+      DOCUMIND_WORKER_PASSWORD: ${DOCUMIND_WORKER_PASSWORD:?}
+    volumes:
+      - postgres:/var/lib/postgresql
+      - ./infra/postgres/bootstrap.sh:/docker-entrypoint-initdb.d/bootstrap.sh:ro
+    ports: ["127.0.0.1:${POSTGRES_PORT:-5432}:5432"]
+    healthcheck:
+      # Over TCP: the temporary server used during first-time setup has no TCP listener.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "documind"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:8.6.10-alpine
+    # noeviction: silently evicting queued jobs would lose work. Cache entries expire instead.
+    command: ["sh", "-c", 'exec redis-server --requirepass "$$REDIS_PASSWORD" --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction']
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+    volumes: [redis:/data]
+    healthcheck:
+      test: ["CMD-SHELL", 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  storage:
+    image: chrislusf/seaweedfs:4.59
+    command: ["server", "-dir=/data", "-s3", "-ip.bind=0.0.0.0", "-volume.max=0", "-master.volumeSizeLimitMB=1024"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${DOCUMIND_S3_ACCESS_KEY_ID:?}
+      AWS_SECRET_ACCESS_KEY: ${DOCUMIND_S3_SECRET_ACCESS_KEY:?}
+    volumes: [storage:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/healthz"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  migrate:
+    build: {context: backend, target: api}
+    image: documind-api
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DOCUMIND_MIGRATION_DATABASE_URL: postgresql+asyncpg://documind_owner:${DOCUMIND_OWNER_PASSWORD:?}@postgres:5432/documind
+    depends_on:
+      postgres: {condition: service_healthy}
+    <<: *hardening
+
+  init-storage:
+    image: documind-api
+    command: ["documind", "init-storage"]
+    environment: &api-environment
+      <<: *backend-environment
+      DOCUMIND_DATABASE_URL: postgresql+asyncpg://documind_api:${DOCUMIND_API_PASSWORD:?}@postgres:5432/documind
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      storage: {condition: service_healthy}
+    <<: *hardening
+
+  api:
+    image: documind-api
+    environment:
+      <<: *api-environment
+      DOCUMIND_ACCESS_TOKEN_SECRET: ${DOCUMIND_ACCESS_TOKEN_SECRET:?run make env}
+      # The web app, the API docs page, and the Vite development server.
+      DOCUMIND_ALLOWED_ORIGINS: '["http://localhost:${WEB_PORT:-8080}", "http://localhost:${API_PORT:-8000}", "http://localhost:5173"]'
+      # Believe the client address reported by the proxy, which is on a private network.
+      FORWARDED_ALLOW_IPS: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+    ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      init-storage: {condition: service_completed_successfully}
+    healthcheck:
+      # Liveness only: a database outage must not get the API restarted.
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/health/live', timeout=2)"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+    restart: unless-stopped
+    <<: *hardening
+
+  worker:
+    build: {context: backend, target: worker}
+    image: documind-worker
+    environment:
+      <<: *backend-environment
+      DOCUMIND_DATABASE_URL: postgresql+asyncpg://documind_worker:${DOCUMIND_WORKER_PASSWORD:?}@postgres:5432/documind
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    healthcheck:
+      # Answers only if the worker is connected to the queue and processing.
+      test: ["CMD-SHELL", "celery --app documind.worker.app:celery_app inspect ping --destination celery@$$HOSTNAME --timeout 5"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 40s
+      start_interval: 3s
+    stop_grace_period: 60s
+    restart: unless-stopped
+    <<: *hardening
+
+  web:
+    build: frontend
+    image: documind-web
+    ports: ["127.0.0.1:${WEB_PORT:-8080}:8080"]
+    depends_on:
+      api: {condition: service_healthy}
+    restart: unless-stopped
+    <<: *hardening
+
+volumes:
+  postgres:
+  redis:
+  storage:
