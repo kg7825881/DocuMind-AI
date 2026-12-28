@@ -109,9 +109,9 @@ sequenceDiagram
     API->>API: Check size, type, signature
     API->>S3: Stream bytes and compute SHA-256
     API->>DB: Commit version and job as queued
-    API->>Q: Enqueue job ID
+    API->>Q: Wake a worker
     API-->>Admin: 202 Accepted
-    Q->>W: Deliver job ID
+    Q->>W: Deliver
     W->>DB: Claim job, take lease and attempt number
     W->>S3: Read original
     W->>W: Extract, normalize, chunk, embed
@@ -123,11 +123,11 @@ sequenceDiagram
 
 | Failure | What happens |
 |---|---|
-| API dies after commit, before enqueue | A sweep every minute re-enqueues `queued` jobs with no delivery. The database job row is the truth; the queue message is only a hint |
-| Worker dies mid-job | Its lease expires and the sweep re-queues the job |
+| API dies after commit, before enqueue | The scheduler wakes a worker every minute, which takes whatever is due. The database job row is the truth; the queue message only wakes a worker and names no job |
+| Worker dies mid-job | Its lease runs out after 5 minutes and another worker takes the job |
 | Job delivered twice | The second worker cannot claim a leased job |
-| Slow worker returns after losing its lease | Its attempt number is stale, so its final transaction is rejected |
-| Job re-run | Chunks for that version are deleted and rewritten in one transaction |
+| Slow worker returns after losing its lease | Its attempt number is stale, so every later write is rejected |
+| Job re-run | Chunks left by the earlier attempt are deleted first. Nobody can see chunks until activation |
 | File stored but database commit fails | A daily sweep removes storage objects with no version row |
 
 ### Activation, the critical transaction
@@ -143,7 +143,7 @@ Retrieval only sees chunks whose version equals `active_version_id`. Changing on
 ### Deletion
 
 1. **In the request:** set `deleted_at`, clear the pointer, increment the epoch, write the audit entry, create a purge job. Retrieval is blocked as soon as this commits.
-2. **Within minutes:** the worker deletes chunks and vectors.
+2. **Within minutes:** the worker deletes chunks and vectors. Unfinished processing is cancelled.
 3. **After the retention period (default 30 days):** the worker deletes stored files, citation quotes, and the text of answers that cited the document. Setting retention to 0 does this immediately.
 
 Restoring within the retention period reprocesses the original file.

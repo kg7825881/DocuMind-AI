@@ -71,6 +71,14 @@ Two rules apply from Phase 2 so these gates stay reachable:
 |---|---|
 | 1. Architecture | Approved 2026-12-27 |
 | 2. Foundation | Approved 2026-12-28 |
-| 3. Identity and access | Built 2026-12-28, awaiting approval |
+| 3. Identity and access | Approved 2026-12-28 |
+| 4. Documents, part 1: TXT and Markdown | Built 2026-12-28, awaiting approval |
+| 4. Documents, part 2: PDF, DOCX, CSV | Not started |
 
-Carried into Phase 4, when the scheduler exists: deleting expired sessions, their refresh tokens and old links, and removing audit events after one year. Until then these rows only accumulate.
+Carried into part 2 of Phase 4:
+
+- Saving the extracted structure to storage. Re-reading text is instant, so it only pays off for PDFs.
+- Page and row locations for chunks, and a parser process without network access (see [06](06-security.md#5-uploads)).
+- Measuring the 3-minute target with a real 50-page PDF.
+
+Carried into Phase 5: the approximate vector index, whose settings should be chosen by measuring search.

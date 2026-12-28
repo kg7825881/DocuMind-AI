@@ -80,20 +80,20 @@ Refresh tokens and links start with the organization's ID, so they can be looked
 |---|---|---|
 | `collections` | name, description, visibility `organization`/`restricted` | Unique name per tenant |
 | `documents` | collection_id, title, access_mode `inherit`/`restricted`, **active_version_id** nullable, deleted_at, purge_after | `active_version_id` must belong to the same document (composite, deferrable foreign key) |
-| `document_versions` | document_id, version_no, status, stage, filename, media_type, size_bytes, sha256, storage_key, extracted_key, page_count, chunk_count, error_code, error_detail, uploaded_by, activated_at | Unique (document_id, version_no) |
+| `document_versions` | document_id, version_no, status, stage, filename, media_type, size_bytes, sha256, storage_key, chunk_count, error_code, error_detail, idempotency_key, uploaded_by, activated_at | Unique (document_id, version_no). At most one `active` per document, enforced by an index |
 | `collection_grants` | collection_id, user_id, granted_by | Primary key (collection_id, user_id) |
 | `document_grants` | document_id, user_id, granted_by | Primary key (document_id, user_id) |
-| `jobs` | type `ingest`/`purge`/`eval`, target_id, status, attempt, lease_expires_at, run_after, last_error | Unique open job per (type, target_id) |
+| `jobs` | type `ingest`/`purge`/`erase`, target_id, status, attempt, lease_expires_at, run_after, last_error | Unique open job per (type, target_id) |
 
 ### Search
 
 | Table | Columns | Notes |
 |---|---|---|
-| `chunks` | document_id, version_id, ordinal, content, context_header, heading_path text[], page_start, page_end, row_start, row_end, token_count, **tsv** generated | Unique (version_id, ordinal) |
-| `embedding_profiles` | provider, model, dimensions, distance, is_active | Prevents comparing vectors from different models |
+| `chunks` | document_id, version_id, ordinal, content, context_header, heading_path text[], line_start, line_end, token_count, **tsv** generated | Unique (version_id, ordinal). Page and row columns arrive with PDF and CSV |
+| `embedding_profiles` | model, dimensions | Prevents comparing vectors from different models. Not organization data |
 | `chunk_embeddings` | chunk_id, profile_id, version_id, embedding `halfvec(1024)` | Primary key (chunk_id, profile_id) |
 
-**Why embeddings are a separate table:** changing the embedding model means writing new vectors alongside the old ones and then switching `is_active`, with no downtime. It also allows two models to be compared.
+**Why embeddings are a separate table:** changing the embedding model means writing new vectors alongside the old ones and then switching the configured model, with no downtime. It also allows two models to be compared.
 
 **Why `halfvec(1024)`:** half precision uses half the space, and 1M vectors take about 2 GB before the index. Many current models can output 1024 dimensions. A different size requires a migration, which is an accepted limitation.
 
@@ -167,12 +167,12 @@ Row-level security adds the `tenant_id` condition.
 
 | Index | Purpose |
 |---|---|
-| HNSW on `chunk_embeddings (embedding halfvec_cosine_ops)`, one partial index per profile | Approximate search |
+| HNSW on `chunk_embeddings (embedding halfvec_cosine_ops)`, one partial index per profile | Approximate search. Added in Phase 5; until then search would be exact |
 | B-tree on `chunk_embeddings (version_id, profile_id)` | Exact search and purging |
 | GIN on `chunks (tsv)` | Keyword search |
 | B-tree on `documents (tenant_id, collection_id) WHERE deleted_at IS NULL` | Lists and access |
 | B-tree on both grant tables `(user_id, …)` | Access |
-| B-tree on `jobs (status, run_after)` for open jobs | Sweeps |
+| B-tree on `jobs (run_after)` for open jobs | Finding due work |
 | B-tree on `message_evidence (document_id)` and `message_citations (document_id)` | Redaction and purging |
 
 `tsv` combines a stemmed English vector with an unstemmed one. Other languages work through semantic search, but keyword stemming is English-only in v1.
@@ -183,7 +183,7 @@ Row-level security adds the `tenant_id` condition.
 |---|---|
 | `documind_owner` | Owns tables, runs migrations. Never used by running services |
 | `documind_api` | Read and write, subject to row-level security |
-| `documind_worker` | Only the tables its jobs need, plus reading `jobs` across organizations to find work. No access to accounts or sessions |
+| `documind_worker` | Only the tables its jobs need, plus reading `jobs` across organizations to find work. No access to accounts. It can delete sessions, links, audit events and finished jobs only once they are past their time, which the database enforces |
 
 Each transaction sets the organization with `SET LOCAL`, which resets at commit, so a pooled connection cannot carry one organization's identity into another's request. With no organization set, policies match **no rows**. Login has to look up memberships before the organization is known, so `memberships` also allows a verified user to see their own rows, read-only. `users` can be changed only by the person themselves.
 
@@ -196,3 +196,5 @@ Each transaction sets the organization with `SET LOCAL`, which resets at commit,
 | Files, quotes and dependent answers of deleted documents | After 30 days (configurable, can be 0) |
 | Deleted conversations | Hidden at once, erased within 24 hours |
 | Audit events | Kept 1 year. IDs only, no content |
+| Expired sessions and their tokens | The next night |
+| Expired links, finished jobs | After 30 days |

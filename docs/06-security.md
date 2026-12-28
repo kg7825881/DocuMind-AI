@@ -84,7 +84,7 @@ Row-level security covers organization isolation only, plus who may change an ac
 3. DOCX: limits on entry count, expanded size and compression ratio; external XML entities disabled; macros never run.
 4. PDF: page limit; encrypted files rejected; embedded files and scripts ignored.
 5. Storage keys are generated. The user's filename is only ever displayed, escaped.
-6. Parsing runs in a separate process with memory and time limits, as a non-root user, with no credentials and no network.
+6. Parsing runs in a separate process with memory and time limits, as a non-root user, without the worker's credentials in its environment. **Not yet done:** cutting off its network, and running it as a different user than the worker. The text and Markdown parsers are pure Python, so the risk is low, but both are required before the PDF and DOCX parsers.
 7. Files are served through the API after an access check, with `nosniff`, a sandboxing policy, and `attachment` for everything except PDF. The bucket is private.
 
 **Why not pre-signed storage links?** They keep working after access is revoked. Proxying costs some bandwidth and makes revocation immediate. If bandwidth becomes a problem, links valid for under a minute are the fallback.

@@ -2,7 +2,7 @@
 
 ## 1. Run it
 
-You need Docker, and for working on the code also [uv](https://docs.astral.sh/uv/) and Node.js 24 or newer.
+You need Docker and an embedding model (below), and for working on the code also [uv](https://docs.astral.sh/uv/) and Node.js 24 or newer.
 
 ```bash
 make up
@@ -10,16 +10,31 @@ make up
 
 This creates `.env` with random passwords, or adds any variable that an update needs, then builds the images, runs migrations and waits until every service is healthy. Then open <http://localhost:8080>.
 
+### Embedding model
+
+Processing documents needs a model that turns text into vectors. It runs outside Docker, because containers on a Mac cannot use the GPU. With [Ollama](https://ollama.com) running:
+
+```bash
+ollama pull qwen3-embedding:0.6b
+```
+
+Any OpenAI-compatible service that returns 1024 dimensions works: set `DOCUMIND_EMBEDDING_BASE_URL` and `DOCUMIND_EMBEDDING_MODEL` in `.env`. Without one, uploads are accepted, retried for about 45 minutes, and then marked failed; an admin can retry them later. Documents processed with one model cannot be searched with another.
+
+The larger `qwen3-embedding:8b` also works, but processed only about 65 tokens per second on a 16 GB M3. A job may take 30 minutes, so that model cannot finish documents beyond roughly 100,000 tokens (about 200 pages).
+
+### Commands
+
 | Command | Does |
 |---|---|
 | `make up` / `make down` | Start or stop everything. Data is kept |
-| `make check` | Confirm the database, cache, storage and worker all work, including a real queued task |
+| `make check` | Confirm the database, cache, storage, embedding model and worker all work, including a real queued task |
 | `make organization`, `make reset-link` | Create an organization, or a password reset link. See below |
 | `make logs` | Follow API and worker logs |
 | `make lint` | Formatting, types and module boundaries |
 | `make test` | All tests. Database tests start their own temporary PostgreSQL |
 | `make security` | Known vulnerabilities and licences |
 | `./scripts/test-outages.sh` | Stop Redis and PostgreSQL in turn and check the behaviour |
+| `./scripts/test-documents.py` | Upload, replace and delete a document, killing the worker halfway. Use a disposable stack |
 | `./scripts/test-sign-in.sh` | Walk through signing in. Leaves a test organization behind, so use a disposable stack |
 
 API documentation is at <http://localhost:8000/api/docs> locally and switched off in staging and production.
@@ -39,6 +54,8 @@ It prints a one-time token. Until the screens exist, use the [API page](http://l
 1. `POST /auth/invites/accept` with the token, a password and your name.
 2. `POST /auth/login` with your email and password. Copy `access_token` from the answer.
 3. Press **Authorize**, paste it, and try any endpoint. It lasts 10 minutes; `POST /auth/refresh` gives another.
+
+To add a document, create a collection with `POST /collections`, then send a `.txt` or `.md` file to `POST /documents`. `GET /documents/{id}` shows its progress, and `GET /documents/{id}/versions/1/preview` shows the passages found.
 
 If the only admin forgets their password, `make reset-link EMAIL=you@example.com` prints a reset token for step 1.
 
@@ -61,14 +78,13 @@ Vite serves <http://localhost:5173> with instant reload and forwards API calls t
 | `web` | Caddy: serves the React app, forwards `/api` and `/health` | 8080 |
 | `api` | FastAPI | 8000 |
 | `worker` | Celery, one job at a time | No |
+| `scheduler` | Celery beat: finds due jobs every minute, cleans up every night. Run exactly one | No |
 | `postgres` | Data and vectors | 5432 |
 | `redis` | Queue (database 0) and cache (database 1) | No |
 | `storage` | SeaweedFS, S3-compatible | No |
 | `migrate`, `init-storage` | Run once at startup, then exit | No |
 
 Ports are bound to `127.0.0.1`, so other devices on your network cannot reach them.
-
-The scheduler (Celery beat) is added in Phase 4, when there is something to schedule.
 
 ## 3. How things work
 
@@ -92,10 +108,19 @@ Declare `caller: Member` or `caller: Admin` as a parameter. It verifies the pers
 
 Anything that lists or opens documents starts from `readable_documents(caller.reader)` in `modules/access.py`. Anything that changes who can read what calls `bump_knowledge_epoch` in the same transaction.
 
+### Adding a background job
+Add a type to `jobs`, call `jobs.add` in the same transaction as the change that needs it, and handle it in `ingestion/runner.py`. A job can run twice or stop anywhere, so:
+
+- write only inside `jobs.holding(...)`, which refuses a worker that lost the job;
+- keep slow work, such as calling a model, outside transactions;
+- lock in the order organization, document, job, version.
+
+To see it work, `tests/integration/test_documents.py` stops a worker at each step.
+
 ### Adding a migration
 
 ```bash
-cd backend && uv run alembic revision -m "add versions" --rev-id 0004
+cd backend && uv run alembic revision -m "add versions" --rev-id 0005
 ```
 
 Write the SQL by hand, including the policy and grants. Each migration must work while the previous application version is still running: add first, switch code, remove in a later release.
@@ -110,9 +135,9 @@ Logs are JSON. Only fields listed in `ALLOWED_FIELDS` are written. Others are dr
 
 | Job | Checks |
 |---|---|
-| `backend` | Format, lint, types, module boundaries, tests against real PostgreSQL |
+| `backend` | Format, lint, types, module boundaries, tests against real PostgreSQL and storage |
 | `frontend` | Lint, tests, types, production build |
-| `stack` | Builds and starts everything, then runs `make check`, the outage test and the sign-in test |
+| `stack` | Builds and starts everything, then runs `make check`, the outage, sign-in and document tests. A small stand-in replaces the embedding model |
 | `supply-chain` | Vulnerabilities, licences, and secrets anywhere in Git history |
 
 GitHub Actions are pinned to exact commits, so a changed tag cannot alter the build.

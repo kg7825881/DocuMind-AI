@@ -74,6 +74,12 @@ Your machine has Python 3.14. The project uses 3.13, installed by `uv`, because 
 - **SQLAlchemy models without relationships.** Implicit loading would hide queries that matter for access control. Migrations stay hand-written, and a test compares them with the models.
 - **The permission check and the work share one transaction,** committed before the response is sent, so a client is never told that something succeeded when it did not.
 
+### Settled in Phase 4
+
+- **Queue messages carry nothing.** The plan was to send job IDs. A bare wake-up is simpler: one path takes new work, retries and work left by a dead worker.
+- **Text parsers are our own small functions** over `markdown-it-py`, which records the lines each block came from. `charset-normalizer` recognizes older encodings.
+- **An upload is compared with the latest version, not the active one,** so sending the same file twice while the first is processing is also refused.
+
 ## 4. Architecture review
 
 **Scalability.** The API and workers hold no state and scale by adding processes. PostgreSQL is the ceiling. In order, the remedies are more memory, a read replica for search, partitioning by organization, then a dedicated vector store.
