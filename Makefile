@@ -15,7 +15,7 @@ down: ## Stop everything and keep the data
 	docker compose down
 
 logs: ## Follow the application logs
-	docker compose logs --follow api worker
+	docker compose logs --follow api worker scheduler
 
 check: ## Check every dependency of the running stack
 	docker compose exec -T api documind check
