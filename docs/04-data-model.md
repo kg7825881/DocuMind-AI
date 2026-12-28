@@ -64,11 +64,15 @@ Key columns only; `id`, `tenant_id` and `created_at` are implied where relevant.
 | Table | Columns | Notes |
 |---|---|---|
 | `tenants` | name, slug, **knowledge_epoch** bigint, settings jsonb | Epoch drives cache invalidation |
-| `users` | email citext unique, password_hash, display_name, is_active, failed_logins, locked_until | A global person, not tenant-owned |
-| `memberships` | user_id, role `admin`/`user`, is_active | Unique (tenant_id, user_id). v1 creates one per user |
-| `sessions` | user_id, tenant_id, expires_at, revoked_at, user_agent | One per login |
-| `refresh_tokens` | session_id, token_hash unique, used_at, expires_at | Only the SHA-256 hash is stored |
-| `invites` | email, role, token_hash, purpose `join`/`reset`, expires_at, used_at | Single use |
+| `users` | email citext unique, password_hash, display_name | A global person, not tenant-owned. Visible only to fellow members, themselves, and a login naming their email |
+| `memberships` | user_id, role `admin`/`user`, is_active | Primary key (tenant_id, user_id). **Also unique on user_id**, see below |
+| `sessions` | user_id, expires_at, revoked_at, user_agent | One per login. Each refresh extends it by 14 days, up to 90 in total |
+| `refresh_tokens` | session_id, token_hash, used_at | Only the SHA-256 hash is stored. Expires with its session |
+| `invites` | email, role, user_id, token_hash, purpose `join`/`reset`, created_by, expires_at, used_at | Single use. 7 days to join, 24 hours to reset |
+
+**Why a person can belong to only one organization in v1:** an admin can reset a member's password. If accounts were shared, one organization's admin could use that to enter another organization. The database enforces the limit. Lifting it means redesigning resets first.
+
+Refresh tokens and links start with the organization's ID, so they can be looked up under row-level security. The ID is only a hint; the random part is what proves anything.
 
 ### Catalog
 
@@ -179,9 +183,9 @@ Row-level security adds the `tenant_id` condition.
 |---|---|
 | `documind_owner` | Owns tables, runs migrations. Never used by running services |
 | `documind_api` | Read and write, subject to row-level security |
-| `documind_worker` | Same, plus reading `jobs` across organizations to find work |
+| `documind_worker` | Only the tables its jobs need, plus reading `jobs` across organizations to find work. No access to accounts or sessions |
 
-Each transaction sets the organization with `SET LOCAL`, which resets at commit, so a pooled connection cannot carry one organization's identity into another's request. With no organization set, policies match **no rows**. Login has to look up memberships before the organization is known, so `memberships` also allows a verified user to see their own rows.
+Each transaction sets the organization with `SET LOCAL`, which resets at commit, so a pooled connection cannot carry one organization's identity into another's request. With no organization set, policies match **no rows**. Login has to look up memberships before the organization is known, so `memberships` also allows a verified user to see their own rows, read-only. `users` can be changed only by the person themselves.
 
 ## 6. Retention
 

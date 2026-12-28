@@ -65,6 +65,12 @@ Two rules apply from Phase 2 so these gates stay reachable:
 - CI checks dependency licences and known vulnerabilities.
 - Every database migration must work while the previous application version is still running.
 
-## 5. Phase 2 preview
+## 5. Progress
 
-This folder needs its own Git repository, connected to the project's GitHub remote. At present it sits inside a repository rooted at your home directory, which would mix this project with unrelated files.
+| Phase | Status |
+|---|---|
+| 1. Architecture | Approved 2026-12-27 |
+| 2. Foundation | Approved 2026-12-28 |
+| 3. Identity and access | Built 2026-12-28, awaiting approval |
+
+Carried into Phase 4, when the scheduler exists: deleting expired sessions, their refresh tokens and old links, and removing audit events after one year. Until then these rows only accumulate.

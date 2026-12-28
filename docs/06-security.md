@@ -42,18 +42,21 @@ A leak requires several independent layers to fail:
 5. **After generation:** evidence is checked again before saving, covering a deletion that happens mid-answer.
 6. **Database:** row-level security isolates organizations even if application code forgets a filter.
 
-Row-level security covers organization isolation only. User-level rules stay in the application, because expressing them in policies too would create two versions of the rule that could drift apart.
+Row-level security covers organization isolation only, plus who may change an account. User-level rules stay in the application, because expressing them in policies too would create two versions of the rule that could drift apart.
 
 ## 3. Authentication
 
 | Item | Design |
 |---|---|
-| Passwords | Argon2id, 12-character minimum, checked against a common-password list |
+| Passwords | Argon2id, 12-character minimum, and rejected if [zxcvbn](https://github.com/dwolfhub/zxcvbn-python) rates them easy to guess, including from the person's own name or email |
 | Access token | JWT, 10 minutes, held in browser memory only. Contains user, organization and session IDs, **not** the role |
 | Refresh token | Random 256-bit value, 14 days, `HttpOnly`, `Secure`, `SameSite=Strict` cookie. Stored hashed |
-| Rotation | Every refresh issues a new token. Reuse of an old one revokes the whole session, except within a 10-second grace window for two tabs refreshing together |
+| Rotation | Every refresh issues a new token. Reuse of an old one revokes the whole session. For 10 seconds an old token still gives an access token but no new refresh token, so two tabs can refresh together without creating two chains |
+| Session length | Ends after 14 days unused, and after 90 days regardless |
 | Per request | Session, membership and role are read from the database |
-| Login abuse | Limits per IP and per account, temporary lockout, same message and similar timing for unknown emails |
+| Login abuse | 10 attempts per email and 100 per address in 15 minutes, counted before checking the password. Unknown emails get the same limit, message and hashing work, so they cannot be told apart |
+| Links | Single use, stored hashed, never create access to an account that already exists elsewhere |
+| First admin | Created by an operator command that needs the database owner's password. There is no public sign-up |
 
 **Trade-off:** checking the database on every request gives up the usual "stateless JWT" benefit. We do it so that deactivating a user or removing a grant works immediately (FR-A5). The cost is one indexed query, and the epoch needed for caching is read at the same time.
 
@@ -103,4 +106,8 @@ What remains: a poisoned document can still produce a **wrong or misleading answ
 
 ## 7. Known limitations of v1
 
-No multi-factor login or SSO, no virus scanning by default, no application-level encryption (it relies on the disk and storage provider), no automated personal-data detection, and hosted-model providers follow their own retention policies.
+- **Local storage service:** SeaweedFS requires credentials for S3 access, but its internal ports do not. They are reachable only from other containers. Use real S3, or configure SeaweedFS's own TLS, before storing real documents.
+- **Someone can temporarily block a sign-in:** 10 wrong passwords for an email block new sign-ins to it for up to 15 minutes. People already signed in are unaffected. The alternative, unlimited guessing, is worse.
+- **Admins can reset each other's passwords.** All admins are equally trusted. Every reset is in the audit log.
+- **Failed sign-ins are logged but not in the audit log,** because writing only for real accounts would take measurably longer and reveal them.
+- **Accounts and data:** no multi-factor login or SSO, no virus scanning by default, no application-level encryption (it relies on the disk and storage provider), no automated personal-data detection, and hosted-model providers follow their own retention policies.

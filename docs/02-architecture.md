@@ -70,8 +70,8 @@ flowchart TB
 
 Rules, enforced in CI by an import linter:
 
-1. Routes and tasks validate input, call one service, and shape the output. No business logic.
-2. Modules call each other's services, never each other's tables.
+1. Routes and tasks validate input, call services, and shape the output. No business logic, and modules never import web framework code.
+2. Modules call each other's services and do not query each other's tables. The exception is `access`, whose rule has to read collections and documents. All tables are declared in one file, `db/models.py`, because foreign keys cross modules.
 3. Vendor SDKs are imported only inside `providers/`.
 4. An interface exists only where there are at least two real implementations: LLM, embedder, reranker and document parser. Everything else is a plain class.
 5. **Exactly one function defines which documents a person can read.** It lives in `access` and is used by listing, download, retrieval, citations and history.
@@ -198,22 +198,24 @@ documind/
 │   ├── Dockerfile              # targets: api, worker
 │   ├── migrations/             # Alembic
 │   ├── src/documind/
-│   │   ├── api/                # app factory, middleware, error mapping
+│   │   ├── api/                # app factory, middleware, error mapping,
+│   │   │                       # caller checks, routes/
 │   │   ├── worker/             # Celery app, task entry points, schedule
 │   │   ├── core/               # settings, logging, telemetry, errors
-│   │   ├── db/                 # engine, session, tenant context
+│   │   ├── db/                 # engine, session, tenant context, tables
 │   │   ├── providers/          # llm/ embedding/ reranking/ storage/
 │   │   ├── prompts/            # versioned prompt files
 │   │   └── modules/
-│   │       ├── identity/       # each: routes, service, repository,
-│   │       ├── access/         #       schemas, models
-│   │       ├── catalog/
+│   │       ├── identity/       # a package once a module outgrows one file
+│   │       ├── access.py
+│   │       ├── catalog.py
+│   │       ├── audit.py
 │   │       ├── ingestion/      # parsers/ chunking/ pipeline
 │   │       ├── retrieval/
 │   │       ├── conversations/
 │   │       ├── evaluation/
 │   │       └── insights/
-│   └── tests/                  # unit/ integration/ security/
+│   └── tests/                  # unit/ integration/
 ├── reranker/                   # small local model service
 ├── frontend/
 │   └── src/

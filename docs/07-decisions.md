@@ -56,10 +56,23 @@ See [03-rag-pipeline.md](03-rag-pipeline.md#grounding-and-citations). One code p
 | Data | PostgreSQL 18, pgvector, Redis, SeaweedFS or S3 |
 | Jobs | Celery 5 with beat |
 | Models | Anthropic SDK; OpenAI-compatible adapter; Ollama locally |
-| Quality | Ruff, mypy strict, import-linter, pytest, Testcontainers, Vitest, Playwright, k6 |
+| Quality | Ruff, mypy strict, import-linter, Oxlint, pytest, Testcontainers, Vitest, Playwright, k6 |
 | Operations | Docker Compose, GitHub Actions, structlog, OpenTelemetry, Prometheus, Grafana |
 
 Your machine has Python 3.14. The project uses 3.13, installed by `uv`, because machine-learning packages tend to lag behind new Python releases.
+
+### Settled in Phase 2
+
+- **pgvector 0.8.7, not 1.0.0.** Version 1.0.0 is brand new, and we need nothing from it. We can upgrade once managed providers support it.
+- **One uvicorn process per container.** More capacity comes from more containers, which keeps metrics and shutdown simple.
+- **boto3 in threads for storage.** The official SDK is blocking, but storage calls are few and it is the best maintained option.
+
+### Settled in Phase 3
+
+- **One attempt limiter instead of counters and lockout on the user row.** Lockout applies only to accounts that exist, so it reveals them. The limiter treats every email alike, and falls back to per-process counting if Redis is down.
+- **zxcvbn instead of a common-password list.** Few listed passwords are 12 characters long, so a list would pass `password1234`. zxcvbn also catches patterns, repetition and personal details.
+- **SQLAlchemy models without relationships.** Implicit loading would hide queries that matter for access control. Migrations stay hand-written, and a test compares them with the models.
+- **The permission check and the work share one transaction,** committed before the response is sent, so a client is never told that something succeeded when it did not.
 
 ## 4. Architecture review
 
