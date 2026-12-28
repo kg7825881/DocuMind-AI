@@ -1,0 +1,102 @@
+[project]
+name = "documind"
+version = "0.1.0"
+description = "Multi-document assistant with access control and cited answers"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "alembic>=1.20.1",
+    "argon2-cffi>=25.1.0",
+    "asyncpg>=0.32.0",
+    "boto3>=1.45.8",
+    "celery[redis]>=5.7.0",
+    "email-validator>=2.4.0",
+    "fastapi>=0.169.0",
+    "prometheus-client>=0.27.0",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+    "pyjwt>=2.15.1",
+    "sqlalchemy[asyncio]>=2.1.10",
+    "structlog>=26.1.0",
+    "uvicorn[standard]>=0.58.0",
+    "zxcvbn>=4.5.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "boto3-stubs[s3]>=1.45.8",
+    "httpx>=0.29.0",
+    "import-linter>=2.18",
+    "mypy>=2.5.0",
+    "pip-audit>=2.10.1",
+    "pip-licenses>=6.0.2",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.8",
+    "testcontainers[postgres,redis]>=4.16.0",
+]
+
+[project.scripts]
+documind = "documind.cli:main"
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "S", "ASYNC", "BLE", "RUF", "SIM", "PT", "T20", "TID"]
+ignore = ["RUF012"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
+"src/documind/cli.py" = ["T20", "BLE001"]
+"src/documind/api/middleware.py" = ["BLE001"]
+"src/documind/api/health.py" = ["BLE001"]
+"migrations/**" = ["S608"]
+
+[tool.mypy]
+strict = true
+packages = ["documind"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["celery.*", "zxcvbn.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["documind.worker.*"]
+# Celery ships no type information.
+disallow_untyped_decorators = false
+disallow_any_unimported = false
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = "--strict-markers --strict-config"
+
+[tool.importlinter]
+root_package = "documind"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Core and database code do not depend on entry points"
+type = "forbidden"
+source_modules = ["documind.core", "documind.db", "documind.providers"]
+forbidden_modules = ["documind.api", "documind.modules", "documind.worker", "documind.cli"]
+
+[[tool.importlinter.contracts]]
+name = "Business modules know nothing about HTTP or other entry points"
+type = "forbidden"
+source_modules = ["documind.modules"]
+forbidden_modules = ["documind.api", "documind.worker", "documind.cli", "fastapi", "starlette"]
+
+[[tool.importlinter.contracts]]
+name = "Vendor SDKs are used only by providers"
+type = "forbidden"
+source_modules = ["documind.api", "documind.core", "documind.db", "documind.modules", "documind.worker"]
+forbidden_modules = ["boto3", "botocore"]
+allow_indirect_imports = true
