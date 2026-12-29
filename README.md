@@ -2,14 +2,24 @@
 
 A multi-document assistant that answers questions from an organization's own files, respects who may read what, and cites its sources.
 
-**Status: Phases 1 to 3 are approved. Phase 4 (documents) is built and awaiting approval: PDF, Word, CSV, text and Markdown files can be uploaded, replaced, restored and deleted, and are prepared for search. Everything works through the API; screens arrive in Phase 6, and asking questions in Phase 5.**
+**Status: Phases 1 to 4 are approved. Phase 5 (questions and answers) is built and awaiting approval: people can ask questions about the documents they may read, follow up, and check every source. Everything works through the API; screens arrive in Phase 6.**
 
 ## Quick start
 
-With Docker running, and [Ollama](https://ollama.com) with the `qwen3-embedding:0.6b` model for processing documents:
+With Docker and [Ollama](https://ollama.com) running, get the models (about 6 GB) and start everything:
+
+```bash
+make models
+```
 
 ```bash
 make up
+```
+
+In a second terminal, start the model that sorts search results (2.3 GB):
+
+```bash
+make reranker
 ```
 
 Then open <http://localhost:8080>. To create the first organization and sign in, follow [First sign-in](docs/09-development.md#first-sign-in). See the [development guide](docs/09-development.md) for everything else.
