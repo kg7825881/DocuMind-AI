@@ -1,11 +1,18 @@
 .DEFAULT_GOAL := help
-.PHONY: help env up down logs check organization reset-link lint test security
+.PHONY: help env models reranker up down logs check organization reset-link lint test evaluate security
 
 help: ## Show this list
 	@awk -F ':.*## ' '/^[a-z-]+:.*## /{printf "  %-13s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 env: ## Create .env with random local passwords, or add what is missing
 	@./scripts/create-env.sh
+
+models: ## Download the local models with Ollama (about 6 GB, once)
+	ollama pull qwen3-embedding:0.6b
+	ollama create documind-answers -f infra/ollama/Modelfile
+
+reranker: ## Run the reranking model on this computer (downloads 2.3 GB the first time)
+	cd backend && uv run python -m documind.reranker
 
 up: env ## Build and start everything
 	docker compose up --build --detach --wait
@@ -34,6 +41,9 @@ lint: ## Check formatting, types and module boundaries
 test: ## Run all tests (needs Docker)
 	cd backend && uv run pytest
 	cd frontend && npm test
+
+evaluate: ## Measure search quality with real models. For answers too: make evaluate ARGS=--answers
+	cd backend && uv run python -m evaluation.run $(ARGS)
 
 security: ## Check dependencies for vulnerabilities and licences
 	@# CVE-2026-137940 has no fix yet. It needs Pillow's ImageMath, which nothing we ship uses.
