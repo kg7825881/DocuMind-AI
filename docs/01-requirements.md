@@ -73,7 +73,7 @@ IDs are referenced by the roadmap and, later, by tests.
 
 ## 5. Non-functional requirements
 
-These numbers are **design targets, not measurements**. Phases 7 and 8 test them.
+These numbers are **design targets, not measurements**. Phases 7 and 8 test them. NFR-2 was first measured in Phase 5 and is [not met on a laptop saving power](03-rag-pipeline.md#latency).
 
 | ID | Area | Target |
 |---|---|---|
