@@ -101,20 +101,20 @@ Refresh tokens and links start with the organization's ID, so they can be looked
 
 | Table | Columns | Notes |
 |---|---|---|
-| `conversations` | user_id, title, collection_filter uuid[], last_message_at, deleted_at | Owner-only |
-| `messages` | conversation_id, seq, role, content, status `streaming`/`complete`/`cancelled`/`failed`, grounding, client_message_id | Unique (conversation_id, seq) and (conversation_id, client_message_id) |
+| `conversations` | user_id, title, collection_ids uuid[], last_message_at | Owner-only, also in the database |
+| `messages` | conversation_id, role, question_id, content, status `streaming`/`complete`/`cancelled`/`failed`, grounding, error_code, client_message_id, erased_at | IDs are ordered by time. Unique (conversation_id, client_message_id) |
 | `message_evidence` | message_id, document_id, version_id, rank, score, was_cited | **Everything the model was shown**, cited or not |
-| `message_citations` | message_id, marker, document_id, version_id, quote, page_start, page_end, heading_path | Stores its own quote, because old chunks are purged |
+| `message_citations` | message_id, marker, document_id, version_id, quote, heading_path, lines, pages or rows | Stores its own quote, because old chunks are purged |
 | `message_feedback` | message_id, rating, comment | |
-| `answer_runs` | message_id, config_id, rewritten_query, stage_timings jsonb, tokens_in, tokens_out, model, degraded, error_code | Source for the dashboard |
+| `answer_runs` | user_id, message_id, config_id, outcome, stage_ms jsonb, input_tokens, output_tokens, model, degraded, invalid_citations, error_code | Source for the dashboard and the daily token budgets. Outlives its conversation |
 
-`answer_runs.rewritten_query` is user content, so it is never shown to admins and is deleted with the conversation.
+`answer_runs` holds no text, so admins may see totals from it. The rewritten question is not stored at all.
 
 ### Evaluation and audit
 
 | Table | Columns | Notes |
 |---|---|---|
-| `rag_configs` | name, settings jsonb, content_hash unique | Immutable; an edit creates a new row |
+| `rag_configs` | settings jsonb, content_hash unique | Settings and model names. Immutable; a change creates a new row |
 | `eval_datasets` | name, version, content_hash | Imported from files in the repository |
 | `eval_cases` | dataset_id, type, split, turns jsonb, expected_answer, answerable | |
 | `eval_case_sources` | case_id, document_key, quote | Quotes, not chunk IDs |
@@ -167,7 +167,7 @@ Row-level security adds the `tenant_id` condition.
 
 | Index | Purpose |
 |---|---|
-| HNSW on `chunk_embeddings (embedding halfvec_cosine_ops)`, one partial index per profile | Approximate search. Added in Phase 5; until then search would be exact |
+| HNSW on `chunk_embeddings (embedding halfvec_cosine_ops)` | Approximate search, for readers of more than 100,000 passages |
 | B-tree on `chunk_embeddings (version_id, profile_id)` | Exact search and purging |
 | GIN on `chunks (tsv)` | Keyword search |
 | B-tree on `documents (tenant_id, collection_id) WHERE deleted_at IS NULL` | Lists and access |
@@ -177,6 +177,12 @@ Row-level security adds the `tenant_id` condition.
 
 `tsv` combines a stemmed English vector with an unstemmed one. Other languages work through semantic search, but keyword stemming is English-only in v1.
 
+**Keyword search runs in a database function that bypasses row-level security.** PostgreSQL will not use a text index below a security policy, because the search operator is not marked as safe, and reading every passage instead took 675 ms on 150,000 of them. The function accepts only version IDs, which the access rule has already selected, and limits itself to the current organization. A test calls it as an attacker would.
+
+It counts how rare each word is, which PostgreSQL's own ranking does not. Words found in 10,000 passages or more are ignored: they say little and cost seconds.
+
+**Vectors are stored uncompressed in the table** (`STORAGE PLAIN`). By default PostgreSQL moves values of this size elsewhere, which made exact search about four times slower.
+
 ## 5. Database roles
 
 | Role | Rights |
@@ -185,7 +191,7 @@ Row-level security adds the `tenant_id` condition.
 | `documind_api` | Read and write, subject to row-level security |
 | `documind_worker` | Only the tables its jobs need, plus reading `jobs` across organizations to find work. No access to accounts. It can delete sessions, links, audit events and finished jobs only once they are past their time, which the database enforces |
 
-Each transaction sets the organization with `SET LOCAL`, which resets at commit, so a pooled connection cannot carry one organization's identity into another's request. With no organization set, policies match **no rows**. Login has to look up memberships before the organization is known, so `memberships` also allows a verified user to see their own rows, read-only. `users` can be changed only by the person themselves.
+Each transaction sets the organization with `SET LOCAL`, which resets at commit, so a pooled connection cannot carry one organization's identity into another's request. With no organization set, policies match **no rows**. Conversations and everything in them also require the current user to be their owner. Login has to look up memberships before the organization is known, so `memberships` also allows a verified user to see their own rows, read-only. `users` can be changed only by the person themselves.
 
 ## 6. Retention
 
@@ -193,8 +199,8 @@ Each transaction sets the organization with `SET LOCAL`, which resets at commit,
 |---|---|
 | Chunks and vectors of deleted or superseded versions | Within minutes |
 | Files of superseded versions | After the last 5 versions (configurable) |
-| Files, quotes and dependent answers of deleted documents | After 30 days (configurable, can be 0) |
-| Deleted conversations | Hidden at once, erased within 24 hours |
+| Files of deleted documents, and answers that quoted them | After 30 days (configurable, can be 0). Until then those answers are hidden |
+| Deleted conversations | At once |
 | Audit events | Kept 1 year. IDs only, no content |
 | Expired sessions and their tokens | The next night |
 | Expired links, finished jobs | After 30 days |
