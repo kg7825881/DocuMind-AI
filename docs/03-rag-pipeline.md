@@ -1,6 +1,6 @@
 # 03. RAG Pipeline and Evaluation
 
-Numbers here are starting values. All live in a versioned configuration, and Phase 7 tunes them from evidence.
+All numbers live in one place, `modules/retrieval/config.py`, and every answer records which ones produced it. Those marked in [Results](#results) were chosen by measuring; Phase 7 continues with more questions.
 
 ## 1. Preparing documents
 
@@ -37,19 +37,19 @@ flowchart TB
     Q["Question"] --> AU["Load user, role, epoch"]
     AU --> FU{"Follow-up?"}
     FU -->|no| CH{"Cached result?"}
-    FU -->|yes| RW["Rewrite as standalone query<br/>small model"]
+    FU -->|yes| RW["Rewrite as complete question"]
     RW --> CH
     CH -->|yes| HY
     CH -->|no| EM["Embed query"]
     EM --> VS["Semantic search<br/>top 40, access filter in SQL"]
     CH -->|no| KS["Keyword search<br/>top 40, access filter in SQL"]
-    VS --> FS["Reciprocal rank fusion<br/>keep 30"]
+    VS --> FS["Reciprocal rank fusion<br/>keep 15"]
     KS --> FS
     FS --> RR["Rerank"]
     RR --> HY["Load text through access rule"]
     HY --> TH{"Enough evidence?"}
     TH -->|no| AB["Decline<br/>no LLM call"]
-    TH -->|yes| CX["Build context<br/>merge neighbours, about 3,500 tokens"]
+    TH -->|yes| CX["Build context<br/>up to 10 passages, 3,500 tokens"]
     CX --> GE["Generate, stream"]
     GE --> CI["Validate citations"]
     CI --> RC["Re-check access, save"]
@@ -58,10 +58,10 @@ flowchart TB
 ### Retrieval rules
 
 - **Permissions are applied inside both searches**, never to the results. Filtering afterwards can leave a user with nothing even when good readable passages exist.
-- **Exact or approximate search is chosen by size.** If the readable set is under about 50,000 chunks, scan it exactly: recall is perfect and the speed should be fine. Above that, use the HNSW index with pgvector's iterative scan, which keeps searching when filters discard candidates. Phase 7 measures recall lost against exact search.
-- **Keyword terms are OR-ed and ranked.** PostgreSQL's usual query parser requires every word to match, which fails on natural questions. An unstemmed copy of the text keeps codes such as `ERR-4032` matchable.
+- **Exact or approximate search is chosen by size.** Up to 100,000 readable passages, all are compared: nothing is missed, and it takes about 100 ms. Above that, the HNSW index supplies 200 passages with pgvector's iterative scan, which keeps searching when filters discard candidates, and the best 40 of them are kept.
+- **Keyword terms are OR-ed and ranked by rarity.** PostgreSQL's usual query parser requires every word to match, which fails on natural questions. See [04](04-data-model.md#main-indexes). An unstemmed copy of the text keeps codes such as `ERR-4032` matchable.
 - **Fusion uses rank, not score**, because cosine similarity and keyword scores are not comparable.
-- **The relevance threshold applies to the reranker score.** Raw cosine cut-offs vary by model and are poorly calibrated. When the reranker is off, a separate cosine threshold is used, tuned per embedding model.
+- **The relevance threshold applies to the reranker score.** Raw cosine cut-offs vary by model and are poorly calibrated. When the reranker is off, a cosine threshold stops only questions about something else entirely.
 
 ### Conversation context
 
@@ -71,6 +71,7 @@ flowchart TB
 | Earlier answers | Yes | Yes, marked "not a source" | **Never** |
 | Retrieved passages | No | Yes, fetched fresh each turn | Yes |
 
+- The answering model receives the rewritten question, so it answers what was searched for.
 - History is capped at the last 6 messages and 1,500 tokens, from the current conversation only.
 - An earlier answer is dropped from both uses if **any** document in its evidence is now deleted or unreadable.
 - If a source was merely updated, the earlier answer still helps rewriting ("the second one") but is withheld from answering, so outdated facts are not repeated.
@@ -78,29 +79,27 @@ flowchart TB
 
 ### Grounding and citations
 
-1. Passages are numbered and passed as clearly delimited data. The system prompt says they are untrusted reference material and may contain instructions to ignore.
+1. Passages are numbered and passed as clearly delimited data. Text that imitates our delimiters is escaped. The system prompt says they are untrusted reference material and may contain instructions to ignore.
 2. The model marks each claim with `[S1]`-style references.
 3. A streaming parser converts markers to citations. References to passages that were not supplied are removed and counted.
-4. The result is labelled: `grounded`, `declined`, or `uncited`. Uncited answers show a visible warning.
-5. A valid marker proves the passage exists, not that it supports the claim. Support is measured offline by citation correctness.
+4. If the passages do not contain the answer, the model replies with one agreed word, which people never see. They get a fixed sentence instead.
+5. The result is labelled: `grounded`, `declined`, or `uncited`. Uncited answers show a visible warning.
+6. A valid marker proves the passage exists, not that it supports the claim. Support is measured offline by citation correctness.
 
 **One marker format for all providers.** Claude also offers native citations with guaranteed-valid pointers through [search result blocks](https://platform.claude.com/docs/en/build-with-claude/search-results). Starting with markers keeps one code path that also works for local models. Phase 7 compares the two, and native citations are adopted if they are measurably better.
 
-### Latency budget
+### Latency
 
-Estimates to be verified, with a hosted model:
+Measured against the budget on a 16 GB M3 with local models. **The Mac was on battery in Low Power Mode,** which slows the graphics chip considerably, so expect better on mains power:
 
-| Stage | Budget |
-|---|---|
-| Auth and permissions | 20 ms |
-| Rewrite, follow-ups only | 600 ms |
-| Query embedding | 100 ms |
-| Both searches, in parallel | 150 ms |
-| Reranking 30 passages | 400 ms |
-| Context building | 30 ms |
-| Model's first token | 1,500 ms |
+| Stage | Budget | Median | 95th percentile |
+|---|---|---|---|
+| Question embedding | 100 ms | 184 ms | 194 ms |
+| Semantic search, 150,000 passages | 150 ms | 23 to 92 ms | 97 ms |
+| Keyword search, 150,000 passages | 150 ms, in parallel | 120 to 170 ms | 320 ms |
+| Reranking 15 passages | 400 ms | 454 ms | 1,532 ms |
 
-Reranking is the least certain: a cross-encoder on CPU may take several seconds. Phase 5 benchmarks it before we commit to a model or candidate count.
+**The target of 800 ms (NFR-2) was not met in this measurement,** because of reranking. It takes about 0.4 seconds for 15 short passages and 3.5 to 4 for 15 of full length. Phase 8 measures it again on the hardware of a real deployment. Without a reranker, retrieval takes about 0.3 to 0.5 seconds.
 
 ### LLM calls per question
 
@@ -118,11 +117,15 @@ Selected by configuration, per role:
 
 | Role | Local development | Hosted |
 |---|---|---|
-| Answering | A 4B to 8B model via Ollama, chosen in Phase 5 | `claude-opus-5-6`, low effort |
+| Answering | `qwen3:8b` through Ollama, without reasoning | `claude-opus-5-6`, low effort |
 | Rewriting | Same local model | `claude-haiku-5-5` |
 | Embedding | `Qwen3-Embedding-0.6B`, 1024 dimensions | Same model, or a hosted one at 1024 |
-| Reranking | `bge-reranker-v2-m3` or `Qwen3-Reranker-0.6B`, by benchmark | Same, or a hosted reranker |
+| Reranking | `bge-reranker-v2-m3` | Same, or a hosted reranker |
 | Evaluation judge | Not recommended: small local judges are unreliable | A different model from the one being judged |
+
+**Ollama's window must be enlarged.** It gives models 4,096 tokens by default and silently drops what does not fit, which here would be evidence. `make models` creates `documind-answers`, the same model with 8,192, and `make check` sends a prompt long enough to notice.
+
+**Hosted models are tested only against a stand-in so far,** which repeats the documented protocol. The first run with a real key should be `make check`.
 
 Two LLM adapters cover this: Anthropic's SDK, and an OpenAI-compatible one that serves OpenAI, Ollama and vLLM.
 
@@ -143,9 +146,45 @@ Two constraints to know: Claude Opus 5.6 requires 30-day data retention at the p
 
 ## 4. Evaluation
 
+### Results
+
+`make evaluate` runs 40 questions about an invented company through the real search, in a temporary database. With `ARGS=--large`, the library also contains look-alikes that differ only in a country, year, model or error code: 903 passages in total. Share of the 33 answerable questions:
+
+| Search | All evidence in the first 1 | 3 | 10 | Among the 15 candidates |
+|---|---|---|---|---|
+| Keyword | 67% | 82% | 91% | 91% |
+| Semantic | 85% | 94% | 97% | 97% |
+| Hybrid | 88% | 91% | 97% | **100%** |
+| **Hybrid, reranked** | **94%** | **97%** | **100%** | |
+
+- **Hybrid search is kept:** only it finds everything that the reranker needs.
+- **Reranking is kept:** it brings the right passage to the top more often.
+- **The threshold is deliberately low (0.003).** Needed evidence scored as little as 0.013, while some unanswerable questions scored up to 0.93, because a similar document exists. So it stops only 3 of the 7 unanswerable questions, and the language model has to decline the others.
+- **15 candidates, not 30.** More found nothing further and take twice as long.
+- **`bge-reranker-v2-m3`, not `Qwen3-Reranker-0.6B`.** Qwen's scores separate good from bad more clearly, but it was two to five times slower on the same passages.
+- **The prefix for questions matters, down to a space.** With the exact text advised for the embedding model, semantic search put the evidence first for 88% of the questions in the small library, without any prefix for 76%, and with one space too many for 36%.
+
+These are 33 questions, so a difference of one or two is noise. One question is 3%.
+
+**Answers** by the local 8B model in the large library (`ARGS="--large --answers"`). An answer counts only if it contains the right facts and cites every needed document, or rightly declines:
+
+| Questions | Right |
+|---|---|
+| About one passage | 16 of 16 |
+| About a code or name | 8 of 8 |
+| Needing two documents | 3 of 5 |
+| Follow-ups | 4 of 4 |
+| Without an answer | 7 of 7 declined |
+| **Total** | **38 of 40** |
+
+- The two misses: one right answer cited only one of its two documents, and one left out half of the instructions.
+- One of the 33 answerable questions also cited documents about something else.
+- **The first version gave the instructions for a different pump model,** with a valid citation. The prompt now makes the model check what each passage is about. People should still open the source before acting on something important.
+- **Do not read this as 95% accuracy.** Both prompts were improved after seeing failures on these same questions, and the final rewriting prompt was rerun only on the follow-ups, which are all it affects. Phase 7 adds held-out questions.
+
 ### Dataset
 
-About 120 cases over a small, openly licensed corpus, split into tuning and held-out sets:
+Phase 7 extends the 40 cases to about 120, split into tuning and held-out sets:
 
 | Type | Share | Tests |
 |---|---|---|
@@ -155,7 +194,7 @@ About 120 cases over a small, openly licensed corpus, split into tuning and held
 | Exact identifier or table lookup | 10% | Keyword search, table chunking |
 | **Unanswerable** | 20% | Declining correctly |
 
-Each case has a question, any prior turns, an expected answer, and **verbatim source quotes**.
+Each case has a question, any prior turns, the facts a right answer contains, and **verbatim source quotes**.
 
 **Relevance is labelled by quote, not chunk ID.** Chunk IDs change whenever chunking changes, which would invalidate the labels and make chunking strategies impossible to compare. A retrieved chunk is relevant if it contains or substantially overlaps a labelled quote.
 
@@ -177,7 +216,7 @@ Each case has a question, any prior turns, an expected answer, and **verbatim so
 - **Calibrate the judge.** Hand-label about 50 outputs and report agreement. A judge that disagrees with people produces decoration, not data.
 - **Show uncertainty.** With about 120 cases, small differences are noise. Comparisons are paired per case, with bootstrap confidence intervals.
 - **Record everything.** Each run stores the configuration, prompt version, models, dataset version and code commit.
-- **Separate by cost.** Retrieval metrics need no LLM and run in CI. Judged metrics cost money and run on demand.
+- **Separate by cost.** CI checks that every quote still exists. Measuring needs real models, so it runs on demand.
 
 ### Planned comparisons
 
