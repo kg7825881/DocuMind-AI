@@ -84,13 +84,13 @@ Always limited to the caller, admins included.
 |---|---|---|
 | GET | `/conversations` | List, newest first |
 | POST | `/conversations` | Create, with optional collection filter |
-| GET | `/conversations/{id}` | Messages, with citations re-checked against current access |
+| GET | `/conversations/{id}` | Title and collections |
+| GET | `/conversations/{id}/messages` | Newest first. Answers from documents that are no longer readable are redacted |
 | PATCH | `/conversations/{id}` | Rename |
 | DELETE | `/conversations/{id}` | Delete one |
 | DELETE | `/conversations` | Delete all |
 | POST | `/conversations/{id}/messages` | Ask. Streams the answer |
-| POST | `/messages/{id}/cancel` | Stop generation |
-| PUT | `/messages/{id}/feedback` | Rate |
+| PUT | `/messages/{id}/feedback` | Rate `up` or `down`, with an optional comment |
 
 ### Insights and evaluation (admin)
 
@@ -124,14 +124,17 @@ The response is a server-sent event stream. The browser reads it with `fetch`, b
 | Event | Data | When |
 |---|---|---|
 | `accepted` | message IDs | Immediately |
-| `status` | `searching`, `reading`, `answering` | Each stage |
+| `status` | `searching`, then `answering` with the number of passages | Each stage |
 | `delta` | text | Repeatedly |
-| `citation` | marker, document, page or section, quote | On first use of each source |
-| `done` | grounding label, token usage, degraded flag | Success |
-| `error` | code, whether to retry | Failure after streaming began |
+| `citation` | marker, document, version, section, page, line or row, quote | Just before each source is first used |
+| `done` | `grounded`, `declined` or `uncited`; whether the answer was cut off by the length limit; token usage; unavailable services | Success |
+| `error` | code, whether to retry, and where the passages found are | Failure after streaming began |
+| `saved` | the whole message | Instead of the above, if the question was already answered |
 
 - Problems found before streaming, such as rate limits or validation, return a normal HTTP error.
 - Repeating a `client_message_id` returns the saved answer instead of paying for a second one.
 - A comment line every 15 seconds stops proxies closing a quiet connection.
-- If the browser disconnects, generation stops and the partial answer is saved as `cancelled`.
+- To stop an answer, close the connection. Generation stops and the partial answer is saved as `cancelled`. There is no separate endpoint for this, which would have to reach the one process that is writing.
+- One answer per person at a time. A second question gets 409 `answer_running`.
+- If access to any source is lost while the answer is written, it ends with `sources_changed` and nothing is kept.
 - **SSE over WebSocket:** data flows one way, and SSE works with ordinary HTTP auth, proxies and tooling.
