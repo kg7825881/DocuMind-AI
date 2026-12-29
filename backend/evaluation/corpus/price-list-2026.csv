@@ -1,0 +1,73 @@
+Part number,Product,Price in euros,Delivery time,Compatible with
+HX-200,Laboratory pump HX-200,1890,2 weeks,
+HX-300,Laboratory pump HX-300,4250,5 weeks,
+HT-2061,Silicone tubing 2 mm (10 m),68,3 days,HX-200
+HT-2063,Silicone tubing 4 mm (10 m),74,3 days,HX-200
+HT-3098,Reinforced tubing 8 mm (10 m),142,1 week,HX-300
+HF-0410,Flow sensor,215,2 weeks,HX-200 and HX-300
+HB-3300,Drive belt,39,1 week,HX-300
+HC-1100,Calibration cylinder set,96,4 days,HX-200 and HX-300
+HK-0777,Foot switch,58,3 days,HX-200
+HK-0778,Remote control cable,44,3 days,HX-300
+HS-0901,Annual service contract,380,immediately,HX-200
+HS-0902,Annual service contract,640,immediately,HX-300
+HA-4100,Roller type A1,99,2 weeks,HX-200
+HA-4107,Carrying case type B1,71,2 weeks,HX-200
+HA-4114,Connector type C1,36,1 week,HX-300
+HA-4121,Filter type D1,105,2 weeks,HX-200
+HA-4128,Filter type E1,11,2 weeks,HX-200
+HA-4135,Power supply type F1,79,3 days,HX-300
+HA-4142,Connector type G1,26,3 days,HX-300
+HA-4149,Connector type H1,41,3 days,HX-200
+HA-4156,Filter type I1,63,3 days,HX-200
+HA-4163,Roller type J1,88,3 days,HX-200
+HA-4170,Connector type K1,184,3 days,HX-300
+HA-4177,Roller type L1,13,1 week,HX-300
+HA-4184,Connector type M1,45,1 week,HX-200
+HA-4191,Mounting plate type N1,85,2 weeks,HX-200
+HA-4198,Mounting plate type O1,24,1 week,HX-300
+HA-4205,Roller type P1,131,2 weeks,HX-300
+HA-4212,Connector type Q1,131,1 week,HX-200
+HA-4219,Adapter type R1,73,3 days,HX-300
+HA-4226,Power supply type S1,12,2 weeks,HX-300
+HA-4233,Mounting plate type T1,104,2 weeks,HX-200
+HA-4240,Carrying case type U1,19,2 weeks,HX-200
+HA-4247,Filter type V1,38,3 days,HX-300
+HA-4254,Mounting plate type W1,139,1 week,HX-300
+HA-4261,Carrying case type X1,35,2 weeks,HX-300
+HA-4268,Roller type Y1,17,1 week,HX-200
+HA-4275,Filter type Z1,95,2 weeks,HX-300
+HA-4282,Connector type A2,95,1 week,HX-200
+HA-4289,Roller type B2,183,1 week,HX-300
+HA-4296,Connector type C2,28,2 weeks,HX-200
+HA-4303,Roller type D2,131,3 days,HX-200
+HA-4310,Gasket set type E2,161,2 weeks,HX-300
+HA-4317,Adapter type F2,68,2 weeks,HX-300
+HA-4324,Roller type G2,124,2 weeks,HX-300
+HA-4331,Connector type H2,22,2 weeks,HX-200
+HA-4338,Carrying case type I2,93,3 days,HX-200
+HA-4345,Connector type J2,169,1 week,HX-200
+HA-4352,Connector type K2,119,1 week,HX-200
+HA-4359,Adapter type L2,115,1 week,HX-200
+HA-4366,Carrying case type M2,166,3 days,HX-300
+HA-4373,Carrying case type N2,184,2 weeks,HX-300
+HA-4380,Carrying case type O2,78,1 week,HX-300
+HA-4387,Power supply type P2,45,3 days,HX-300
+HA-4394,Connector type Q2,168,1 week,HX-300
+HA-4401,Connector type R2,30,1 week,HX-300
+HA-4408,Mounting plate type S2,24,1 week,HX-200
+HA-4415,Roller type T2,101,2 weeks,HX-300
+HA-4422,Carrying case type U2,75,2 weeks,HX-300
+HA-4429,Mounting plate type V2,174,3 days,HX-200
+HA-4436,Carrying case type W2,148,1 week,HX-300
+HA-4443,Roller type X2,126,1 week,HX-300
+HA-4450,Mounting plate type Y2,78,2 weeks,HX-300
+HA-4457,Power supply type Z2,97,3 days,HX-300
+HA-4464,Mounting plate type A3,93,2 weeks,HX-200
+HA-4471,Connector type B3,58,1 week,HX-300
+HA-4478,Roller type C3,185,3 days,HX-300
+HA-4485,Connector type D3,165,2 weeks,HX-300
+HA-4492,Roller type E3,167,2 weeks,HX-300
+HA-4499,Adapter type F3,58,3 days,HX-300
+HA-4506,Connector type G3,64,2 weeks,HX-200
+HA-4513,Adapter type H3,128,3 days,HX-200

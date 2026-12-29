@@ -1,0 +1,646 @@
+[
+  {
+    "id": "single-1",
+    "kind": "single",
+    "question": "How many vacation days do I get in Ireland?",
+    "evidence": [
+      {
+        "document": "leave-policy-ireland.md",
+        "quote": "Full-time employees receive 25 days of paid annual leave"
+      }
+    ],
+    "facts": [
+      [
+        "25"
+      ]
+    ]
+  },
+  {
+    "id": "single-2",
+    "kind": "single",
+    "question": "Until when can employees in Germany use leave left over from last year?",
+    "evidence": [
+      {
+        "document": "leave-policy-germany.md",
+        "quote": "They must be taken by 31 March"
+      }
+    ],
+    "facts": [
+      [
+        "31 March",
+        "March 31"
+      ]
+    ]
+  },
+  {
+    "id": "single-3",
+    "kind": "single",
+    "question": "When do I need a doctor's note if I am ill in India?",
+    "evidence": [
+      {
+        "document": "leave-policy-india.md",
+        "quote": "from the third working day of absence"
+      }
+    ],
+    "facts": [
+      [
+        "third"
+      ]
+    ]
+  },
+  {
+    "id": "single-4",
+    "kind": "single",
+    "question": "How long can fathers in India stay home after a birth?",
+    "evidence": [
+      {
+        "document": "leave-policy-india.md",
+        "quote": "Fathers receive four weeks of paid paternity leave"
+      }
+    ],
+    "facts": [
+      [
+        "four weeks",
+        "4 weeks"
+      ]
+    ]
+  },
+  {
+    "id": "single-5",
+    "kind": "single",
+    "question": "What may a hotel cost per night in Zurich in 2026?",
+    "evidence": [
+      {
+        "document": "travel-policy-2026.md",
+        "quote": "up to 220 euros in London, Zurich and New York"
+      }
+    ],
+    "facts": [
+      [
+        "220"
+      ]
+    ]
+  },
+  {
+    "id": "single-6",
+    "kind": "single",
+    "question": "What was the mileage rate for private cars in 2025?",
+    "evidence": [
+      {
+        "document": "travel-policy-2025.md",
+        "quote": "0.30 euros per kilometre"
+      }
+    ],
+    "facts": [
+      [
+        "0.30",
+        "0,30"
+      ]
+    ]
+  },
+  {
+    "id": "single-7",
+    "kind": "single",
+    "question": "May I fly business class to Tokyo in 2026?",
+    "evidence": [
+      {
+        "document": "travel-policy-2026.md",
+        "quote": "Business class is allowed only on flights longer than ten hours."
+      }
+    ],
+    "facts": [
+      [
+        "ten hours",
+        "10 hours"
+      ]
+    ]
+  },
+  {
+    "id": "single-8",
+    "kind": "single",
+    "question": "My laptop was stolen last night. What should I do?",
+    "evidence": [
+      {
+        "document": "it-security.md",
+        "quote": "Report a lost or stolen device to the service desk within one hour"
+      }
+    ],
+    "facts": [
+      [
+        "4400"
+      ]
+    ]
+  },
+  {
+    "id": "single-9",
+    "kind": "single",
+    "question": "Can I work from Spain for a few weeks?",
+    "evidence": [
+      {
+        "document": "remote-work.md",
+        "quote": "for up to 20 working days per calendar year"
+      }
+    ],
+    "facts": [
+      [
+        "20"
+      ]
+    ]
+  },
+  {
+    "id": "single-10",
+    "kind": "single",
+    "question": "Does the company pay for my internet connection at home?",
+    "evidence": [
+      {
+        "document": "remote-work.md",
+        "quote": "Internet and electricity costs are not reimbursed."
+      }
+    ],
+    "facts": [
+      [
+        "not",
+        " no",
+        "No"
+      ]
+    ]
+  },
+  {
+    "id": "single-11",
+    "kind": "single",
+    "question": "How often should the HX-300 be calibrated?",
+    "evidence": [
+      {
+        "document": "hx-300-manual.md",
+        "quote": "at least every six weeks"
+      }
+    ],
+    "facts": [
+      [
+        "six weeks",
+        "6 weeks"
+      ]
+    ]
+  },
+  {
+    "id": "single-12",
+    "kind": "single",
+    "question": "Can I put the pump head of the HX-200 in the dishwasher?",
+    "evidence": [
+      {
+        "document": "hx-200-manual.md",
+        "quote": "but not in a dishwasher"
+      }
+    ],
+    "facts": [
+      [
+        "not",
+        "No"
+      ]
+    ]
+  },
+  {
+    "id": "single-13",
+    "kind": "single",
+    "question": "How long do we keep the applications of people we did not hire?",
+    "evidence": [
+      {
+        "document": "data-retention.md",
+        "quote": "are deleted six months after the decision"
+      }
+    ],
+    "facts": [
+      [
+        "six months",
+        "6 months"
+      ]
+    ]
+  },
+  {
+    "id": "single-14",
+    "kind": "single",
+    "question": "What bonus do I get for recommending a friend who is hired?",
+    "evidence": [
+      {
+        "document": "onboarding.md",
+        "quote": "you receive 2,000 euros"
+      }
+    ],
+    "facts": [
+      [
+        "2,000",
+        "2000"
+      ]
+    ]
+  },
+  {
+    "id": "single-15",
+    "kind": "single",
+    "question": "Where do we meet when the fire alarm rings in Dublin?",
+    "evidence": [
+      {
+        "document": "dublin-office.md",
+        "quote": "gather at the car park of the library opposite"
+      }
+    ],
+    "facts": [
+      [
+        "library"
+      ]
+    ]
+  },
+  {
+    "id": "single-16",
+    "kind": "single",
+    "question": "A customer opened the box and wants the money back. How much do we keep?",
+    "evidence": [
+      {
+        "document": "warranty-and-returns.md",
+        "quote": "15 percent of the price is kept"
+      }
+    ],
+    "facts": [
+      [
+        "15"
+      ]
+    ]
+  },
+  {
+    "id": "exact-1",
+    "kind": "exact",
+    "question": "What does ERR-4033 mean?",
+    "evidence": [
+      {
+        "document": "service-desk-runbook.md",
+        "quote": "restart the service \"halden-files\" on FS-02"
+      }
+    ],
+    "facts": [
+      [
+        "file server",
+        "FS-02"
+      ]
+    ]
+  },
+  {
+    "id": "exact-2",
+    "kind": "exact",
+    "question": "What should be done about ERR-4032?",
+    "evidence": [
+      {
+        "document": "service-desk-runbook.md",
+        "quote": "raise the quota by 20 gigabytes once"
+      }
+    ],
+    "facts": [
+      [
+        "recycle bin",
+        "20 gigabytes",
+        "20 GB"
+      ]
+    ]
+  },
+  {
+    "id": "exact-3",
+    "kind": "exact",
+    "question": "The HX-300 shows E12. What now?",
+    "evidence": [
+      {
+        "document": "hx-300-manual.md",
+        "quote": "let the pump cool down for 30 minutes"
+      }
+    ],
+    "facts": [
+      [
+        "30 minutes"
+      ]
+    ]
+  },
+  {
+    "id": "exact-4",
+    "kind": "exact",
+    "question": "Which form is SEC-17?",
+    "evidence": [
+      {
+        "document": "it-security.md",
+        "quote": "Anything else needs a request with the form SEC-17"
+      }
+    ],
+    "facts": [
+      [
+        "software",
+        "Software"
+      ]
+    ]
+  },
+  {
+    "id": "exact-5",
+    "kind": "exact",
+    "question": "How much does HB-3300 cost?",
+    "evidence": [
+      {
+        "document": "price-list-2026.csv",
+        "quote": "Part number: HB-3300; Product: Drive belt; Price in euros: 39"
+      }
+    ],
+    "facts": [
+      [
+        "39"
+      ]
+    ]
+  },
+  {
+    "id": "exact-6",
+    "kind": "exact",
+    "question": "Which part number is the foot switch?",
+    "evidence": [
+      {
+        "document": "price-list-2026.csv",
+        "quote": "Part number: HK-0777; Product: Foot switch"
+      }
+    ],
+    "facts": [
+      [
+        "HK-0777"
+      ]
+    ]
+  },
+  {
+    "id": "exact-7",
+    "kind": "exact",
+    "question": "When does the contract with Lumen Sensors end?",
+    "evidence": [
+      {
+        "document": "suppliers.csv",
+        "quote": "Contract ends: 2026-12-31"
+      }
+    ],
+    "facts": [
+      [
+        "2026-12-31",
+        "31 December 2026",
+        "December 31, 2026"
+      ]
+    ]
+  },
+  {
+    "id": "exact-8",
+    "kind": "exact",
+    "question": "Who is our contact at Kestrel Motion?",
+    "evidence": [
+      {
+        "document": "suppliers.csv",
+        "quote": "Contact: Jonas Bauer"
+      }
+    ],
+    "facts": [
+      [
+        "Jonas Bauer"
+      ]
+    ]
+  },
+  {
+    "id": "multi-1",
+    "kind": "multi",
+    "question": "How do the annual leave days in Germany and India differ?",
+    "evidence": [
+      {
+        "document": "leave-policy-germany.md",
+        "quote": "Full-time employees receive 30 days"
+      },
+      {
+        "document": "leave-policy-india.md",
+        "quote": "Full-time employees receive 22 days"
+      }
+    ],
+    "facts": [
+      [
+        "30"
+      ],
+      [
+        "22"
+      ]
+    ]
+  },
+  {
+    "id": "multi-2",
+    "kind": "multi",
+    "question": "How did the daily meal allowance change from 2025 to 2026?",
+    "evidence": [
+      {
+        "document": "travel-policy-2025.md",
+        "quote": "The daily meal allowance is 42 euros"
+      },
+      {
+        "document": "travel-policy-2026.md",
+        "quote": "The daily meal allowance is 48 euros"
+      }
+    ],
+    "facts": [
+      [
+        "42"
+      ],
+      [
+        "48"
+      ]
+    ]
+  },
+  {
+    "id": "multi-3",
+    "kind": "multi",
+    "question": "Which pump is quieter, the HX-200 or the HX-300?",
+    "evidence": [
+      {
+        "document": "hx-200-manual.md",
+        "quote": "48 decibels at full speed"
+      },
+      {
+        "document": "hx-300-manual.md",
+        "quote": "61 decibels at full speed"
+      }
+    ],
+    "facts": [
+      [
+        "HX-200"
+      ],
+      [
+        "48"
+      ]
+    ]
+  },
+  {
+    "id": "multi-4",
+    "kind": "multi",
+    "question": "Which tubing does the HX-300 need, and what does it cost?",
+    "evidence": [
+      {
+        "document": "hx-300-manual.md",
+        "quote": "Order part number HT-3098"
+      },
+      {
+        "document": "price-list-2026.csv",
+        "quote": "Part number: HT-3098; Product: Reinforced tubing 8 mm (10 m); Price in euros: 142"
+      }
+    ],
+    "facts": [
+      [
+        "HT-3098"
+      ],
+      [
+        "142"
+      ]
+    ]
+  },
+  {
+    "id": "multi-5",
+    "kind": "multi",
+    "question": "What must I do if I clicked a phishing link and typed in my password, and how quickly does the service desk respond if my whole team is blocked?",
+    "evidence": [
+      {
+        "document": "it-security.md",
+        "quote": "change it at once and call extension 4400"
+      },
+      {
+        "document": "service-desk-runbook.md",
+        "quote": "respond within two hours"
+      }
+    ],
+    "facts": [
+      [
+        "4400"
+      ],
+      [
+        "two hours",
+        "2 hours"
+      ]
+    ]
+  },
+  {
+    "id": "followup-1",
+    "kind": "followup",
+    "question": "And in India?",
+    "history": [
+      "How many days of annual leave do employees in Germany get?"
+    ],
+    "standalone": "How many days of annual leave do employees in India get?",
+    "evidence": [
+      {
+        "document": "leave-policy-india.md",
+        "quote": "Full-time employees receive 22 days"
+      }
+    ],
+    "facts": [
+      [
+        "22"
+      ]
+    ]
+  },
+  {
+    "id": "followup-2",
+    "kind": "followup",
+    "question": "How long does that take?",
+    "history": [
+      "How do I send in a faulty pump for repair?"
+    ],
+    "standalone": "How long does the repair of a faulty pump take?",
+    "evidence": [
+      {
+        "document": "warranty-and-returns.md",
+        "quote": "A repair takes about ten working days"
+      }
+    ],
+    "facts": [
+      [
+        "ten working days",
+        "10 working days"
+      ]
+    ]
+  },
+  {
+    "id": "followup-3",
+    "kind": "followup",
+    "question": "What about the bigger one?",
+    "history": [
+      "Which pumps are there, the HX-200 and the HX-300?",
+      "How long does the tubing of the HX-200 last?"
+    ],
+    "standalone": "How long does the tubing of the HX-300 last?",
+    "evidence": [
+      {
+        "document": "hx-300-manual.md",
+        "quote": "Tubing lasts about 1200 operating hours"
+      }
+    ],
+    "facts": [
+      [
+        "1200",
+        "1,200"
+      ]
+    ]
+  },
+  {
+    "id": "followup-4",
+    "kind": "followup",
+    "question": "Can I charge my car there?",
+    "history": [
+      "Where can I park at the Dublin office?"
+    ],
+    "standalone": "Can I charge my electric car in the car park of the Dublin office?",
+    "evidence": [
+      {
+        "document": "dublin-office.md",
+        "quote": "Two spaces have chargers for electric cars"
+      }
+    ],
+    "facts": [
+      [
+        "four hours",
+        "4 hours",
+        "Yes",
+        "charger"
+      ]
+    ]
+  },
+  {
+    "id": "unanswerable-1",
+    "kind": "unanswerable",
+    "question": "How many days of annual leave do employees in France get?",
+    "evidence": []
+  },
+  {
+    "id": "unanswerable-2",
+    "kind": "unanswerable",
+    "question": "What does ERR-6001 mean?",
+    "evidence": []
+  },
+  {
+    "id": "unanswerable-3",
+    "kind": "unanswerable",
+    "question": "What is the Wi-Fi password for visitors?",
+    "evidence": []
+  },
+  {
+    "id": "unanswerable-4",
+    "kind": "unanswerable",
+    "question": "How much does the HX-400 weigh?",
+    "evidence": []
+  },
+  {
+    "id": "unanswerable-5",
+    "kind": "unanswerable",
+    "question": "What is the travel meal allowance for 2024?",
+    "evidence": []
+  },
+  {
+    "id": "unanswerable-6",
+    "kind": "unanswerable",
+    "question": "Who won the football world cup in 2014?",
+    "evidence": []
+  },
+  {
+    "id": "unanswerable-7",
+    "kind": "unanswerable",
+    "question": "How many people work at Halden?",
+    "evidence": []
+  }
+]
