@@ -25,7 +25,7 @@ Until Phase 6, features are demonstrated through the API and its generated docs 
 | # | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|---|
 | R1 | A permission bug leaks content | Low | Critical | One shared rule, row-level security, randomized tests comparing search results with a simple reference implementation |
-| R2 | Local reranking is too slow | **High** | Medium | Benchmark at the start of Phase 5; fewer candidates, smaller model, or hosted service |
+| R2 | Local reranking is too slow | **Confirmed on a laptop saving power** | Medium | 15 candidates instead of 30. On a server, a GPU or a hosted service |
 | R3 | 16 GB is not enough to run everything locally | **High** | Medium | Native model serving, one ingestion job at a time, optional monitoring, hosted models by configuration |
 | R4 | PDF extraction quality varies | High | High | Varied test files from day one, admin preview of extracted text, clear failure for scans |
 | R5 | Evaluation results are noise | Medium | High | Confidence intervals, held-out set, calibrated judge |
@@ -73,10 +73,13 @@ Two rules apply from Phase 2 so these gates stay reachable:
 | 2. Foundation | Approved 2026-12-28 |
 | 3. Identity and access | Approved 2026-12-28 |
 | 4. Documents, part 1: TXT and Markdown | Approved 2026-12-28 |
-| 4. Documents, part 2: PDF, DOCX, CSV | Built 2026-12-28, awaiting approval |
+| 4. Documents, part 2: PDF, DOCX, CSV | Approved 2026-12-29 |
+| 5. RAG engine | Built 2026-12-29, awaiting approval |
 
 **Measured in Phase 4:** a dense 50-page PDF (the first 50 pages of the Bash manual) was ready in 77 seconds on one worker on a 16 GB M3, against a target of 180 (NFR-4). Reading took 46 seconds in Docker without a GPU, and embedding 353 passages took 30. Reading 158 pages took 223 seconds, so time per page grows somewhat with length. The parser used at most 950 MB of memory.
 
 To revisit: CI ignores one Pillow advisory (CVE-2026-137940) that has no fix yet and concerns a function nothing here uses. Remove the exception from the `Makefile` once a fixed version is out.
 
-Carried into Phase 5: the approximate vector index, whose settings should be chosen by measuring search.
+**Measured in Phase 5:** see [the results](03-rag-pipeline.md#results) and [latency](03-rag-pipeline.md#latency). Retrieval missed its target of 800 ms because of reranking, on a laptop in Low Power Mode.
+
+Carried forward: the hosted model has not been tried with a real key; retrieval latency needs measuring on the hardware of a real deployment (Phase 8).
