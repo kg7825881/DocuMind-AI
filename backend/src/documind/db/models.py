@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from sqlalchemy import BigInteger, DateTime, FetchedValue, LargeBinary, Text
+from sqlalchemy import DOUBLE_PRECISION, BigInteger, DateTime, FetchedValue, LargeBinary, Text, Uuid
 from sqlalchemy.dialects.postgresql import ARRAY, CITEXT, INET, JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -20,6 +20,10 @@ Visibility = Literal["organization", "restricted"]
 AccessMode = Literal["inherit", "restricted"]
 VersionStatus = Literal["queued", "processing", "active", "superseded", "failed"]
 JobType = Literal["ingest", "purge", "erase"]
+MessageRole = Literal["user", "assistant"]
+MessageStatus = Literal["streaming", "complete", "cancelled", "failed"]
+Grounding = Literal["grounded", "uncited", "declined"]
+Rating = Literal["up", "down"]
 
 # Fixed by the column type, so changing it needs a migration.
 EMBEDDING_DIMENSIONS = 1024
@@ -36,6 +40,10 @@ class Base(DeclarativeBase):
         AccessMode: Text,
         VersionStatus: Text,
         JobType: Text,
+        MessageRole: Text,
+        MessageStatus: Text,
+        Grounding: Text,
+        Rating: Text,
     }
 
 
@@ -263,3 +271,112 @@ class ChunkEmbedding(Base):
     profile_id: Mapped[UUID] = mapped_column(primary_key=True)
     version_id: Mapped[UUID]
     embedding: Mapped[list[float]] = mapped_column(HalfVector(EMBEDDING_DIMENSIONS))
+
+
+class Conversation(Base):
+    """Visible only to the person it belongs to. The database enforces it too."""
+
+    __tablename__ = "conversations"
+
+    id: Mapped[UUID] = _generated_id()
+    tenant_id: Mapped[UUID]
+    user_id: Mapped[UUID]
+    title: Mapped[str] = mapped_column(server_default=FetchedValue())
+    # Empty means everything the person can read.
+    collection_ids: Mapped[list[UUID]] = mapped_column(ARRAY(Uuid), server_default=FetchedValue())
+    created_at: Mapped[datetime] = _generated_time()
+    last_message_at: Mapped[datetime] = _generated_time()
+
+
+class Message(Base):
+    __tablename__ = "messages"
+
+    id: Mapped[UUID] = _generated_id()
+    tenant_id: Mapped[UUID]
+    conversation_id: Mapped[UUID]
+    role: Mapped[MessageRole]
+    # The question that an answer belongs to.
+    question_id: Mapped[UUID | None]
+    content: Mapped[str]
+    status: Mapped[MessageStatus]
+    grounding: Mapped[Grounding | None]
+    error_code: Mapped[str | None]
+    client_message_id: Mapped[UUID | None]
+    created_at: Mapped[datetime] = _generated_time()
+    # When the text was removed because a document it cited was erased.
+    erased_at: Mapped[datetime | None]
+
+
+class MessageEvidence(Base):
+    """Every passage the model was shown, cited or not. Outlives its document."""
+
+    __tablename__ = "message_evidence"
+
+    tenant_id: Mapped[UUID]
+    message_id: Mapped[UUID] = mapped_column(primary_key=True)
+    rank: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[UUID]
+    version_id: Mapped[UUID]
+    score: Mapped[float | None] = mapped_column(DOUBLE_PRECISION)
+    was_cited: Mapped[bool]
+
+
+class MessageCitation(Base):
+    __tablename__ = "message_citations"
+
+    tenant_id: Mapped[UUID]
+    message_id: Mapped[UUID] = mapped_column(primary_key=True)
+    marker: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[UUID]
+    version_id: Mapped[UUID]
+    version_no: Mapped[int]
+    quote: Mapped[str]
+    heading_path: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    line_start: Mapped[int | None]
+    line_end: Mapped[int | None]
+    page_start: Mapped[int | None]
+    page_end: Mapped[int | None]
+    row_start: Mapped[int | None]
+    row_end: Mapped[int | None]
+
+
+class MessageFeedback(Base):
+    __tablename__ = "message_feedback"
+
+    message_id: Mapped[UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[UUID]
+    rating: Mapped[Rating]
+    comment: Mapped[str] = mapped_column(server_default=FetchedValue())
+    created_at: Mapped[datetime] = _generated_time()
+
+
+class RagConfig(Base):
+    """The exact settings behind an answer. Never changed, so results stay comparable."""
+
+    __tablename__ = "rag_configs"
+
+    id: Mapped[UUID] = _generated_id()
+    content_hash: Mapped[bytes]
+    settings: Mapped[dict[str, Any]]
+    created_at: Mapped[datetime] = _generated_time()
+
+
+class AnswerRun(Base):
+    """How an answer was made: numbers only, never content."""
+
+    __tablename__ = "answer_runs"
+
+    id: Mapped[UUID] = _generated_id()
+    tenant_id: Mapped[UUID]
+    user_id: Mapped[UUID]
+    message_id: Mapped[UUID | None]
+    config_id: Mapped[UUID]
+    created_at: Mapped[datetime] = _generated_time()
+    outcome: Mapped[str]
+    error_code: Mapped[str | None]
+    model: Mapped[str | None]
+    input_tokens: Mapped[int]
+    output_tokens: Mapped[int]
+    stage_ms: Mapped[dict[str, Any]]
+    degraded: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    invalid_citations: Mapped[int]

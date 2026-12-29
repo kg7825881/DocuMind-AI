@@ -5,7 +5,8 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import structlog
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, exists, func, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from documind.db.database import Database
 from documind.db.models import (
@@ -15,6 +16,9 @@ from documind.db.models import (
     DocumentVersion,
     Invite,
     Job,
+    Message,
+    MessageCitation,
+    MessageEvidence,
     Session,
 )
 from documind.modules import jobs
@@ -101,8 +105,34 @@ async def erase(database: Database, storage: BlobStorage, claim: Claim) -> None:
         for key in itertools.chain.from_iterable(files.all()):
             if key is not None:
                 await storage.delete(key)
+        await _erase_answers(db, document.id)
         # Versions and chunks go with it.
         await db.execute(delete(Document).where(Document.id == document.id))
+
+
+async def _erase_answers(db: AsyncSession, document_id: UUID) -> None:
+    """Remove the text of answers that quote this document, and everything they quote.
+
+    An answer without citations may have used any of its evidence, so it goes too.
+    """
+    # Names a column, because this process may not read the quotes themselves.
+    has_citations = exists(
+        select(MessageCitation.message_id).where(
+            MessageCitation.message_id == MessageEvidence.message_id
+        )
+    )
+    affected = select(MessageEvidence.message_id).where(
+        MessageEvidence.document_id == document_id,
+        or_(MessageEvidence.was_cited, ~has_citations),
+    )
+    erased = await db.scalars(
+        update(Message)
+        .where(Message.id.in_(affected))
+        .values(content="", erased_at=func.now())
+        .returning(Message.id)
+        .execution_options(synchronize_session=False)
+    )
+    await db.execute(delete(MessageCitation).where(MessageCitation.message_id.in_(erased.all())))
 
 
 async def delete_expired_rows(database: Database) -> None:

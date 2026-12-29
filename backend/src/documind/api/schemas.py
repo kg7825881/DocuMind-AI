@@ -14,7 +14,16 @@ from pydantic import (
     StringConstraints,
 )
 
-from documind.db.models import AccessMode, Role, VersionStatus, Visibility
+from documind.db.models import (
+    AccessMode,
+    Grounding,
+    MessageRole,
+    MessageStatus,
+    Rating,
+    Role,
+    VersionStatus,
+    Visibility,
+)
 from documind.modules.identity.passwords import MAX_LENGTH
 
 Email = Annotated[EmailStr, Field(max_length=254)]
@@ -191,6 +200,75 @@ class DocumentUpdate(Input):
 
 class Grants(Input):
     user_ids: Annotated[list[UUID], Field(max_length=1000)]
+
+
+# --- Conversations ---
+
+
+class ConversationView(BaseModel):
+    id: UUID
+    title: str
+    collection_ids: list[UUID]
+    created_at: datetime
+    last_message_at: datetime
+
+
+class ConversationCreate(Input):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] = Field(
+        default="", description="Defaults to the first question"
+    )
+    collection_ids: Annotated[list[UUID], Field(max_length=100)] = Field(
+        default=[], description="Search only these. Empty means everything you can read"
+    )
+
+
+class ConversationUpdate(Input):
+    title: Annotated[Text, Field(max_length=200)]
+
+
+class QuestionRequest(Input):
+    content: Annotated[Text, Field(max_length=4000)]
+    client_message_id: UUID = Field(
+        description="Choose a new one per question. Repeating it returns the saved answer"
+    )
+
+
+class CitationView(BaseModel):
+    marker: int = Field(description="The number in [S1], [S2], and so on")
+    document_id: UUID
+    title: str
+    version_no: int
+    is_current: bool = Field(description="False if the document has been replaced since")
+    quote: str
+    heading_path: list[str]
+    line_start: int | None
+    line_end: int | None
+    page_start: int | None
+    page_end: int | None
+    row_start: int | None
+    row_end: int | None
+
+
+class MessageView(BaseModel):
+    id: UUID
+    role: MessageRole
+    content: str
+    status: MessageStatus
+    grounding: Grounding | None
+    error_code: str | None
+    created_at: datetime
+    rating: Rating | None
+    is_redacted: bool = Field(
+        default=False, description="Hidden, because you can no longer read a document it used"
+    )
+    citations: list[CitationView] = []
+
+
+class Feedback(Input):
+    rating: Rating
+    comment: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = Field(
+        default="", description="Admins can read this"
+    )
 
 
 # --- Audit ---

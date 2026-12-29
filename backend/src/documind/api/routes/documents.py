@@ -27,6 +27,7 @@ from documind.core.errors import ForbiddenError, NotFoundError
 from documind.db.database import Database
 from documind.db.models import Chunk, Document, DocumentVersion, VersionStatus
 from documind.modules import access, catalog, documents
+from documind.modules.conversations import store
 from documind.modules.documents import ReceivedFile
 from documind.providers.storage import BlobStorage
 from documind.worker.queue import WorkQueue
@@ -141,14 +142,18 @@ async def download(
     document_id: UUID,
     caller: Member,
     request: Request,
-    version: Annotated[int | None, Query(ge=1, description="Admins only")] = None,
+    version: Annotated[
+        int | None, Query(ge=1, description="For admins, or if an answer of yours cites it")
+    ] = None,
 ) -> StreamingResponse:
     """The original file. Served from here, so that losing access applies at once."""
     _, active, _ = await documents.get_with_versions(caller.db, caller.reader, document_id)
-    if version is not None and not caller.principal.is_admin:
-        raise ForbiddenError
-    if version is not None:
+    if version is not None and (active is None or version != active.version_no):
         active = await documents.get_version(caller.db, document_id, version)
+        if not caller.principal.is_admin and not await store.has_cited(
+            caller.db, caller.reader, active
+        ):
+            raise NotFoundError
     if active is None:
         raise NotFoundError("This document has not been processed yet")
     storage: BlobStorage = request.app.state.storage

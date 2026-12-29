@@ -1,7 +1,7 @@
 """Who can read what. The rule exists once, here, and every feature uses it."""
 
 from collections.abc import Collection as AbstractCollection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 from uuid import UUID
 
@@ -26,6 +26,18 @@ class Reader:
     user_id: UUID
     tenant_id: UUID
     is_admin: bool
+
+
+async def current_reader(db: AsyncSession, reader: Reader) -> Reader | None:
+    """The same person with the role they have now, or None if they may no longer sign in."""
+    role = await db.scalar(
+        select(Membership.role).where(
+            Membership.tenant_id == reader.tenant_id,
+            Membership.user_id == reader.user_id,
+            Membership.is_active,
+        )
+    )
+    return None if role is None else replace(reader, is_admin=role == "admin")
 
 
 def _open_to(reader: Reader) -> ColumnElement[bool]:

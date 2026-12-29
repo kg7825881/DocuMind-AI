@@ -73,7 +73,7 @@ async def ingest(services: Services, claim: Claim) -> None:
 
     async with jobs.holding(services.database, claim) as db:
         await _set_stage(db, version.id, "embedding", chunk_count=len(drafts))
-        profile_id = await _profile_id(db, services.embedder.model)
+        profile_id = await get_profile_id(db, services.embedder.model)
     size = services.embedder.batch_size
     for start in range(0, len(drafts), size):
         batch = drafts[start : start + size]
@@ -82,7 +82,7 @@ async def ingest(services: Services, claim: Claim) -> None:
         )
         # Nobody can find these yet, because the version is not active.
         async with jobs.holding(services.database, claim) as db:
-            await _save(db, version, title, start, batch, vectors, profile_id)
+            await save_chunks(db, version, title, start, batch, vectors, profile_id)
 
     await _activate(services.database, claim, version)
 
@@ -117,7 +117,7 @@ async def _set_stage(db: AsyncSession, version_id: UUID, stage: str, **values: i
     )
 
 
-async def _profile_id(db: AsyncSession, model: str) -> UUID:
+async def get_profile_id(db: AsyncSession, model: str) -> UUID:
     await db.execute(
         insert(EmbeddingProfile)
         .values(model=model, dimensions=EMBEDDING_DIMENSIONS)
@@ -128,7 +128,7 @@ async def _profile_id(db: AsyncSession, model: str) -> UUID:
     ).one()
 
 
-async def _save(
+async def save_chunks(
     db: AsyncSession,
     version: DocumentVersion,
     title: str,

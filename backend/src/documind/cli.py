@@ -11,16 +11,24 @@ from redis.asyncio import Redis
 from sqlalchemy import text
 
 from documind.core.errors import AppError
-from documind.core.settings import MigrationSettings, Settings, get_settings
+from documind.core.settings import (
+    ApiSettings,
+    MigrationSettings,
+    Settings,
+    get_api_settings,
+    get_settings,
+)
 from documind.db.database import Database
 from documind.modules import organizations
 from documind.providers.embedding import Embedder
+from documind.providers.llm import Prompt, complete, create_model
+from documind.providers.reranking import Reranker
 from documind.providers.storage import BlobStorage
 from documind.worker.app import create_celery
 from documind.worker.tasks import PING_KEY_PREFIX
 
-# Enough for a local embedding model to load.
-CHECK_TIMEOUT_SECONDS = 60
+# Enough for a local model to load and read a long prompt.
+CHECK_TIMEOUT_SECONDS = 180
 
 
 async def check_database(settings: Settings) -> str:
@@ -78,27 +86,68 @@ async def check_embedding(settings: Settings) -> str:
     return f"model {settings.embedding_model}"
 
 
-CHECKS: dict[str, Callable[[Settings], Coroutine[Any, Any, str]]] = {
+async def check_answering(settings: ApiSettings) -> str:
+    names = {settings.llm_model, settings.rewrite_model or settings.llm_model}
+    for name in sorted(names):
+        model = create_model(settings, name)
+        try:
+            # As long as the longest prompt. Some services silently drop what does not fit.
+            text = "The password is marble. " + "This sentence is filler. " * 1100
+            answer, _ = await complete(
+                model, Prompt("Answer in one word.", f"{text}\nWhat is the password?", 500)
+            )
+        finally:
+            await model.close()
+        if "marble" not in answer.lower():
+            raise RuntimeError(f"{name} did not read a long prompt. Is its context too small?")
+    return f"model {', '.join(sorted(names))}"
+
+
+async def check_reranking(settings: ApiSettings) -> str:
+    reranker = Reranker(settings)
+    try:
+        if reranker.model is None:
+            return "not configured, so search is less precise"
+        good, bad = await reranker.score(
+            "How long do refunds take?", ["Refunds take 30 days.", "Parking is free."]
+        )
+    finally:
+        await reranker.close()
+    if good <= bad:
+        raise RuntimeError("the scores make no sense")
+    return f"model {reranker.model}"
+
+
+CHECKS: dict[str, Callable[[ApiSettings], Coroutine[Any, Any, str]]] = {
     "database": check_database,
     "cache": check_cache,
     "storage": check_storage,
     "worker": check_worker,
     "embedding": check_embedding,
+    "answering": check_answering,
+}
+# Everything keeps working without these, less well.
+OPTIONAL_CHECKS: dict[str, Callable[[ApiSettings], Coroutine[Any, Any, str]]] = {
+    "reranking": check_reranking,
 }
 
 
-async def run_checks(settings: Settings) -> bool:
+async def run_checks(settings: ApiSettings) -> bool:
+    checks = CHECKS | OPTIONAL_CHECKS
+
     async def run(name: str) -> bool:
         try:
             async with asyncio.timeout(CHECK_TIMEOUT_SECONDS):
-                detail = await CHECKS[name](settings)
+                detail = await checks[name](settings)
         except Exception as error:  # reported to the operator below
-            print(f"FAIL  {name}: {type(error).__name__}: {error}")
-            return False
+            is_optional = name in OPTIONAL_CHECKS
+            label = "warn " if is_optional else "FAIL "
+            print(f"{label} {name}: {type(error).__name__}: {error}")
+            return is_optional
         print(f"ok    {name}: {detail}")
         return True
 
-    return all(await asyncio.gather(*(run(name) for name in CHECKS)))
+    return all(await asyncio.gather(*(run(name) for name in checks)))
 
 
 async def init_storage(settings: Settings) -> bool:
@@ -126,7 +175,7 @@ async def reset_password(email: str) -> bool:
 def _command(arguments: argparse.Namespace) -> Coroutine[Any, Any, bool]:
     match arguments.command:
         case "check":
-            return run_checks(get_settings())
+            return run_checks(get_api_settings())
         case "init-storage":
             return init_storage(get_settings())
         case "create-organization":

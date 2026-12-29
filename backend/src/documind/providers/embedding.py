@@ -8,6 +8,22 @@ import httpx
 from documind.core.settings import Settings
 from documind.db.models import EMBEDDING_DIMENSIONS
 
+# The exact wording matters. In our evaluation, one added space at the end made search
+# worse than no instruction at all.
+_QUERY_PREFIXES = {
+    "qwen3-embedding": (
+        "Instruct: Given a web search query, retrieve relevant passages that answer the query\n"
+        "Query:"
+    ),
+}
+
+
+def query_prefix(settings: Settings) -> str:
+    if settings.embedding_query_prefix is not None:
+        return settings.embedding_query_prefix
+    name = settings.embedding_model.lower().rpartition("/")[2]
+    return next((text for model, text in _QUERY_PREFIXES.items() if name.startswith(model)), "")
+
 
 class EmbeddingError(Exception):
     """The service failed or answered with something unusable. Worth retrying."""
@@ -17,6 +33,7 @@ class Embedder:
     def __init__(self, settings: Settings) -> None:
         key = settings.embedding_api_key
         self.model = settings.embedding_model
+        self.query_prefix = query_prefix(settings)
         self._batch_size = settings.embedding_batch_size
         self._client = httpx.AsyncClient(
             base_url=settings.embedding_base_url,
@@ -33,11 +50,17 @@ class Embedder:
         exc: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
+        await self.close()
+
+    async def close(self) -> None:
         await self._client.aclose()
 
     @property
     def batch_size(self) -> int:
         return self._batch_size
+
+    async def embed_question(self, question: str) -> list[float]:
+        return (await self.embed([self.query_prefix + question]))[0]
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
         """One vector per text, in order. Send at most ``batch_size`` texts."""
