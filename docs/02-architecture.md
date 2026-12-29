@@ -154,10 +154,11 @@ Restoring within the retention period reprocesses the original file.
 
 | Cache | Key | Why it cannot serve stale or forbidden content |
 |---|---|---|
-| Query embedding | Model profile + normalized question hash | Depends on no document |
-| Retrieval result | Organization, `knowledge_epoch`, user, filters, configuration, question hash | Any activation, deletion, move or permission change increments the epoch. Holds chunk IDs only, and the text is re-read through the access rule |
+| Search result, 10 minutes | Organization, `knowledge_epoch`, user, role, collections, configuration, models, question | Any activation, deletion, move or permission change increments the epoch. Holds chunk IDs only, and the text is re-read through the access rule |
 
-The epoch is stored in PostgreSQL and changes **inside the same transaction** as the change it describes, so there is no gap where data has changed but the cache has not. Old entries expire by TTL.
+The epoch is stored in PostgreSQL and changes **inside the same transaction** as the change it describes, so there is no gap where data has changed but the cache has not. Old entries expire by TTL. A search that ran without the embedder or reranker is not cached.
+
+Question embeddings are not cached separately, as first planned: computing one is quick, and the cache would keep a trace of what people ask.
 
 **Generated answers are not cached.** Matching "similar" questions across people with different permissions risks leaks for modest savings.
 
@@ -166,9 +167,9 @@ The epoch is stored in PostgreSQL and changes **inside the same transaction** as
 | Unavailable | Behaviour |
 |---|---|
 | Redis | No cache. Uploads are accepted and wait as `queued`. Rate limits fall back to per-process counters |
-| Embedder | Keyword-only search, with a notice. Ingestion retries |
+| Embedder | Keyword-only search; the answer is recorded as degraded. Ingestion retries |
 | Reranker | Fused order is used; the answer is recorded as degraded |
-| LLM | Clear error, while still listing the passages found |
+| LLM | Clear error, which still lists where the passages were found |
 | Storage | Chat keeps working; uploads and source viewing return 503 |
 | PostgreSQL | Service is down; readiness check fails |
 
@@ -206,7 +207,8 @@ documind/
 │   │   ├── core/               # settings, logging, telemetry, errors
 │   │   ├── db/                 # engine, session, tenant context, tables
 │   │   ├── parser/             # the isolated service that opens files
-│   │   ├── providers/          # llm/ embedding/ reranking/ storage/
+│   │   ├── reranker/           # small model service, run outside Docker on a Mac
+│   │   ├── providers/          # language model, embedding, reranking, storage
 │   │   ├── prompts/            # versioned prompt files
 │   │   └── modules/
 │   │       ├── identity/       # a package once a module outgrows one file
@@ -216,10 +218,9 @@ documind/
 │   │       ├── ingestion/      # chunking, pipeline, cleanup
 │   │       ├── retrieval/
 │   │       ├── conversations/
-│   │       ├── evaluation/
 │   │       └── insights/
+│   ├── evaluation/             # documents, questions, measurements
 │   └── tests/                  # unit/ integration/
-├── reranker/                   # small local model service
 ├── frontend/
 │   └── src/
 │       ├── app/                # router, providers, layouts
@@ -227,7 +228,6 @@ documind/
 │       │                       # users, insights, evaluation
 │       ├── components/ui/
 │       └── lib/api/            # client generated from OpenAPI
-├── evaluation/                 # corpus manifest, datasets, configs
 ├── e2e/                        # Playwright
 └── infra/                      # proxy, Prometheus, Grafana
 ```
