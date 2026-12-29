@@ -1,0 +1,4 @@
+# The answering model, with room for the passages, the conversation and the answer.
+# Ollama's usual window of 4096 tokens is too small, and it cuts off the rest silently.
+FROM qwen3:8b
+PARAMETER num_ctx 8192
