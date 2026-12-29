@@ -97,6 +97,14 @@ services:
     environment:
       <<: *api-environment
       DOCUMIND_ACCESS_TOKEN_SECRET: ${DOCUMIND_ACCESS_TOKEN_SECRET:?run make env}
+      DOCUMIND_LLM_PROVIDER: ${DOCUMIND_LLM_PROVIDER:?run make env}
+      DOCUMIND_LLM_BASE_URL: ${DOCUMIND_LLM_BASE_URL:-}
+      DOCUMIND_LLM_MODEL: ${DOCUMIND_LLM_MODEL:?run make env}
+      DOCUMIND_LLM_API_KEY: ${DOCUMIND_LLM_API_KEY:-}
+      DOCUMIND_LLM_OPTIONS: ${DOCUMIND_LLM_OPTIONS:-}
+      DOCUMIND_REWRITE_MODEL: ${DOCUMIND_REWRITE_MODEL:-}
+      DOCUMIND_RERANKER_BASE_URL: ${DOCUMIND_RERANKER_BASE_URL:-}
+      DOCUMIND_RERANKER_MODEL: ${DOCUMIND_RERANKER_MODEL:-}
       # The web app, the API docs page, and the Vite development server.
       DOCUMIND_ALLOWED_ORIGINS: '["http://localhost:${WEB_PORT:-8080}", "http://localhost:${API_PORT:-8000}", "http://localhost:5173"]'
       # Believe the client address reported by the proxy, which is on a private network.
