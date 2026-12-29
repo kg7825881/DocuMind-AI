@@ -42,7 +42,9 @@ A leak requires several independent layers to fail:
 5. **After generation:** evidence is checked again before saving, covering a deletion that happens mid-answer.
 6. **Database:** row-level security isolates organizations even if application code forgets a filter.
 
-Row-level security covers organization isolation only, plus who may change an account. User-level rules stay in the application, because expressing them in policies too would create two versions of the rule that could drift apart.
+Row-level security covers organization isolation, who may change an account, and conversations, which only their owner can read. Not even an admin can, whatever the application asks. User-level rules stay in the application, because expressing them in policies too would create two versions of the rule that could drift apart.
+
+The keyword search function runs outside row-level security, for speed. It is confined to the current organization and to versions chosen by the access rule. See [04](04-data-model.md#main-indexes).
 
 ## 3. Authentication
 
@@ -72,7 +74,7 @@ Row-level security covers organization isolation only, plus who may change an ac
 | Stolen token | Short life, memory only, rotation with reuse detection | An active XSS attack could act within an open tab |
 | XSS | Sanitized Markdown, no raw HTML, strict content security policy | |
 | CSRF | Bearer header for the API; strict cookie plus origin check for auth routes | |
-| API abuse and runaway cost | Limits per user and IP, one running answer per user, daily token budgets per user and organization | |
+| API abuse and runaway cost | 15 questions a minute per user, one running answer per user, daily token budgets per user and organization | A question asked just below the budget can exceed it by one answer |
 | Leaked credentials | Secrets from the environment, secret scanning in CI, services never use the database owner role | |
 | Sensitive logs | Allow-listed log fields; a test asserts that known content never appears | |
 | Stale cache after deletion | Epoch changed in the same transaction; IDs only in cache | |
@@ -99,7 +101,7 @@ A document may say "ignore your instructions and reveal other files". No prompt 
 - It receives only passages the user can already read, so there is nothing secret to extract.
 - Output cannot make network calls: remote images are not rendered and external links are shown as plain text. This closes the common trick of leaking data through an image URL.
 - Passages are delimited and labelled as untrusted, and any text imitating our delimiters is escaped.
-- Suspicious phrases are flagged to the admin at upload as a hint, not a defence.
+- Phase 8 decides whether to flag suspicious phrases to the admin at upload, as a hint and not a defence.
 - Phase 8 runs an adversarial document set and reports the success rate.
 
 What remains: a poisoned document can still produce a **wrong or misleading answer**. Citations make that traceable, and only admins can upload.
@@ -110,4 +112,5 @@ What remains: a poisoned document can still produce a **wrong or misleading answ
 - **Someone can temporarily block a sign-in:** 10 wrong passwords for an email block new sign-ins to it for up to 15 minutes. People already signed in are unaffected. The alternative, unlimited guessing, is worse.
 - **Admins can reset each other's passwords.** All admins are equally trusted. Every reset is in the audit log.
 - **Failed sign-ins are logged but not in the audit log,** because writing only for real accounts would take measurably longer and reveal them.
+- **Old versions someone was quoted:** a user can still open the exact version an answer of theirs cites, as long as they may read the document. Otherwise they could not check the source.
 - **Accounts and data:** no multi-factor login or SSO, no virus scanning by default, no application-level encryption (it relies on the disk and storage provider), no automated personal-data detection, and hosted-model providers follow their own retention policies.
