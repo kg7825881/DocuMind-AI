@@ -83,6 +83,15 @@ Your machine has Python 3.14. The project uses 3.13, installed by `uv`, because 
 - **PDFs download like every other file.** The plan was to display them directly. The web app fetches files with a token anyway, so it can show them without a weaker rule here.
 - **An upload is compared with the latest version, not the active one,** so sending the same file twice while the first is processing is also refused.
 
+### Settled in Phase 5
+
+- **The two searches, their combination and the reranker were each measured.** See [03](03-rag-pipeline.md#results).
+- **Exact search up to 100,000 readable passages,** twice the planned limit. Measured on 150,000 synthetic passages it takes about 100 ms. Above that, the approximate index is asked for 200 passages, which are sorted again. With 40 it missed 7 to 16% of the right ones when access limited the results; with 200, 1 to 3%.
+- **The answer is written by a task of its own,** not by the request. A disconnect cancels the request at any point, and only a separate task can then still save what was written.
+- **Neighbouring passages are not merged,** as first planned. Each stays a source of its own, so a citation points to one place.
+- **No library for retrieval pipelines** such as LangChain. The whole path is a few hundred lines, and every step carries an access rule that must be easy to see.
+- **The reranker is a small HTTP service in this repository,** in the format several hosted services use, so either can be chosen by configuration.
+
 ## 4. Architecture review
 
 **Scalability.** The API and workers hold no state and scale by adding processes. PostgreSQL is the ceiling. In order, the remedies are more memory, a read replica for search, partitioning by organization, then a dedicated vector store.
