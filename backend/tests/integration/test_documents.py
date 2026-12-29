@@ -5,105 +5,24 @@ The worker is run step by step, so that a test controls exactly when each job ha
 
 import asyncio
 import io
-import threading
 import time
-from collections.abc import AsyncIterator, Iterator
-from dataclasses import dataclass
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
-from httpx import AsyncClient, Response
-from pydantic import SecretStr
 
-from documind.core.settings import ApiSettings, Settings
 from documind.db.database import Database
 from documind.modules import jobs
-from documind.modules.ingestion import cleanup, pipeline, runner
-from documind.parser.server import ParserServer
+from documind.modules.ingestion import cleanup, pipeline
 from documind.providers.embedding import Embedder
 from documind.providers.storage import BlobStorage
-from tests.embedding_server import EmbeddingServer, embed
-from tests.integration.conftest import DatabaseUrls
-from tests.integration.world import Person, World
+from tests.integration.library import HANDBOOK, Library, Worker
+from tests.integration.world import World
+from tests.model_server import ModelServer, embed
 from tests.unit.test_parser import word_file
-
-HANDBOOK = b"""# Handbook
-
-Welcome to Acme.
-
-## Refunds
-
-Refunds take 30 days.
-
-## Holidays
-
-Everyone gets 25 days.
-"""
-
-
-@pytest.fixture(scope="module")
-def embeddings() -> Iterator[EmbeddingServer]:
-    server = EmbeddingServer()
-    server.start()
-    yield server
-    server.shutdown()
-
-
-@pytest.fixture(scope="module")
-def parser_url() -> Iterator[str]:
-    server = ParserServer("127.0.0.1", 0)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{server.server_port}"
-    server.shutdown()
-    server.server_close()
-
-
-@dataclass
-class Worker:
-    settings: Settings
-    world: World
-
-    async def step(self) -> bool:
-        return await runner.run_next(self.settings)
-
-    async def finish(self) -> None:
-        """Do everything that is due now."""
-        for _ in range(50):
-            if not await self.step():
-                return
-        raise AssertionError("the queue never became empty")
-
-    async def skip_waiting(self) -> None:
-        """Pretend that every delay and lease has run out."""
-        await self.world.sql("UPDATE jobs SET run_after = now() WHERE status = 'queued'")
-        await self.world.sql(
-            "UPDATE jobs SET lease_expires_at = now() - interval '1 second'"
-            " WHERE status = 'running'"
-        )
-
-
-@pytest.fixture
-async def worker(
-    world: World,
-    storage_settings: ApiSettings,
-    database_urls: DatabaseUrls,
-    embeddings: EmbeddingServer,
-    parser_url: str,
-) -> Worker:
-    embeddings.failing, embeddings.dimensions = False, None
-    await world.sql("DELETE FROM jobs")  # left by other tests
-    settings = storage_settings.model_copy(
-        update={
-            "database_url": SecretStr(database_urls.worker),
-            "embedding_base_url": embeddings.url,
-            "embedding_batch_size": 2,
-            "parser_url": parser_url,
-        }
-    )
-    return Worker(settings, world)
 
 
 @pytest.fixture
@@ -111,73 +30,6 @@ async def worker_database(worker: Worker) -> AsyncIterator[Database]:
     database = Database(worker.settings)
     yield database
     await database.close()
-
-
-class Library:
-    """One organization with an open collection, an admin and an ordinary user."""
-
-    def __init__(self, client: AsyncClient, world: World, admin: Person, user: Person) -> None:
-        self.client, self.world, self.admin, self.user = client, world, admin, user
-        self.collection: UUID
-
-    async def upload(
-        self,
-        content: bytes = HANDBOOK,
-        name: str = "handbook.md",
-        *,
-        document: str | None = None,
-        key: str | None = None,
-        **fields: str,
-    ) -> Response:
-        path = f"/documents/{document}/versions" if document else "/documents"
-        data = {} if document else {"collection_id": str(self.collection)} | fields
-        headers = self.admin.headers | ({"Idempotency-Key": key} if key else {})
-        return await self.client.post(
-            path, data=data, files={"file": (name, content)}, headers=headers
-        )
-
-    async def add(self, content: bytes = HANDBOOK, name: str = "handbook.md") -> str:
-        response = await self.upload(content, name)
-        assert response.status_code == 202, response.text
-        document: str = response.json()["id"]
-        return document
-
-    async def call(self, method: str, path: str, person: Person | None = None) -> Response:
-        return await self.client.request(
-            method, f"/documents/{path}", headers=(person or self.admin).headers
-        )
-
-    async def get(self, document: str) -> dict[str, Any]:
-        response = await self.call("GET", document)
-        assert response.status_code == 200
-        body: dict[str, Any] = response.json()
-        return body
-
-    async def user_reads(self, document: str) -> bytes | None:
-        """What an ordinary user downloads, or None if the document is not there."""
-        response = await self.call("GET", f"{document}/content", self.user)
-        assert response.status_code in (200, 404)
-        return response.content if response.status_code == 200 else None
-
-    async def chunks(self, document: str) -> list[tuple[int, int]]:
-        """Version number and ordinal of every stored chunk, including unreachable ones."""
-        rows = await self.world.sql(
-            "SELECT array_agg(ARRAY[v.version_no, c.ordinal] ORDER BY v.version_no, c.ordinal)"
-            " FROM chunks c JOIN document_versions v ON v.id = c.version_id"
-            " JOIN chunk_embeddings e ON e.chunk_id = c.id WHERE c.document_id = :id",
-            id=UUID(document),
-        )
-        return [(version, ordinal) for version, ordinal in rows or []]
-
-
-@pytest.fixture
-async def library(client: AsyncClient, world: World) -> Library:
-    tenant = await world.tenant()
-    library = Library(
-        client, world, await world.person(tenant, "admin"), await world.person(tenant)
-    )
-    library.collection = await world.collection(tenant, "organization")
-    return library
 
 
 # --- Uploading and processing -----------------------------------------------
@@ -217,7 +69,7 @@ async def test_upload_becomes_readable_once_processed(library: Library, worker: 
 
 
 async def test_chunks_are_searchable_by_title_heading_and_meaning(
-    library: Library, worker: Worker, embeddings: EmbeddingServer
+    library: Library, worker: Worker, models: ModelServer
 ) -> None:
     document = await library.add(name="staff.md")
     await worker.finish()
@@ -421,7 +273,7 @@ async def test_the_old_version_serves_until_the_new_one_is_ready(
     old = await library.call("GET", f"{document}/content?version=1")
     assert old.content == HANDBOOK
     refused = await library.call("GET", f"{document}/content?version=1", library.user)
-    assert refused.status_code == 403
+    assert refused.status_code == 404
 
 
 async def test_a_failed_update_leaves_the_old_version_serving(
@@ -481,10 +333,10 @@ async def test_old_versions_can_be_restored_until_their_file_is_removed(
 
 
 async def test_an_embedding_outage_is_retried_then_reported(
-    library: Library, worker: Worker, embeddings: EmbeddingServer
+    library: Library, worker: Worker, models: ModelServer
 ) -> None:
     document = await library.add()
-    embeddings.failing = True
+    models.failing = {"embeddings"}
     assert await worker.step()
     assert not await worker.step(), "it waits before trying again"
     for _ in range(jobs.MAX_ATTEMPTS - 1):
@@ -494,7 +346,7 @@ async def test_an_embedding_outage_is_retried_then_reported(
     assert (latest["status"], latest["error_code"]) == ("failed", "embedding_unavailable")
     assert await library.chunks(document) == []
 
-    embeddings.failing = False
+    models.failing = set()
     assert (await library.call("POST", f"{document}/versions/1/retry")).status_code == 202
     again = await library.call("POST", f"{document}/versions/1/retry")
     assert (again.status_code, again.json()["code"]) == (409, "not_failed")
@@ -503,10 +355,10 @@ async def test_an_embedding_outage_is_retried_then_reported(
 
 
 async def test_vectors_of_the_wrong_size_are_never_stored(
-    library: Library, worker: Worker, embeddings: EmbeddingServer
+    library: Library, worker: Worker, models: ModelServer
 ) -> None:
     document = await library.add()
-    embeddings.dimensions = 768
+    models.dimensions = 768
     await worker.finish()
     assert await library.chunks(document) == []
     assert (await library.get(document))["active_version"] is None
@@ -516,7 +368,7 @@ class Killed(BaseException):
     """Like a killed process: nothing gets the chance to clean up or report."""
 
 
-@pytest.mark.parametrize("stage", ["read_file", "chunk", "_save", "_activate"])
+@pytest.mark.parametrize("stage", ["read_file", "chunk", "save_chunks", "_activate"])
 @pytest.mark.parametrize("moment", ["before", "after"])
 async def test_a_killed_worker_loses_and_repeats_nothing(
     library: Library,

@@ -1,6 +1,7 @@
 """What the database itself refuses, even if application code has a bug."""
 
 from collections.abc import AsyncIterator
+from uuid import UUID
 
 import pytest
 from sqlalchemy import text
@@ -9,11 +10,11 @@ from sqlalchemy.exc import ProgrammingError
 from documind.core.settings import ApiSettings
 from documind.db.database import Database
 from documind.db.models import Base
-from tests.integration.conftest import DatabaseUrls, connect
+from tests.integration.postgres import DatabaseUrls, connect
 from tests.integration.world import Person, World
 
-# Embedding profiles name models, which are the same for every organization.
-TABLES = sorted(set(Base.metadata.tables) - {"embedding_profiles"})
+# These name models and settings, which are the same for every organization.
+TABLES = sorted(set(Base.metadata.tables) - {"embedding_profiles", "rag_configs"})
 
 
 @pytest.fixture
@@ -72,7 +73,42 @@ async def person(world: World) -> Person:
         c=chunk,
         v=version,
     )
+    await _add_conversation(world, person, document, version)
     return person
+
+
+async def _add_conversation(world: World, person: Person, document: UUID, version: UUID) -> None:
+    _, answer = await world.conversation(person)
+    source = {"t": person.tenant_id, "m": answer, "d": document, "v": version}
+    await world.sql(
+        "INSERT INTO message_evidence (tenant_id, message_id, rank, document_id, version_id,"
+        " was_cited) VALUES (:t, :m, 1, :d, :v, true)",
+        **source,
+    )
+    await world.sql(
+        "INSERT INTO message_citations (tenant_id, message_id, marker, document_id, version_id,"
+        " version_no, quote, heading_path) VALUES (:t, :m, 1, :d, :v, 1, 'secret', '{}')",
+        **source,
+    )
+    await world.sql(
+        "INSERT INTO message_feedback (tenant_id, message_id, rating, comment)"
+        " VALUES (:t, :m, 'up', 'x')",
+        t=person.tenant_id,
+        m=answer,
+    )
+    await world.sql(
+        "INSERT INTO rag_configs (content_hash, settings) VALUES (sha256('isolation'), '{}')"
+        " ON CONFLICT DO NOTHING"
+    )
+    await world.sql(
+        "INSERT INTO answer_runs (tenant_id, user_id, message_id, config_id, outcome,"
+        " input_tokens, output_tokens, stage_ms, degraded, invalid_citations)"
+        " SELECT :t, :u, :m, id, 'grounded', 1, 1, '{}', '{}', 0 FROM rag_configs"
+        " WHERE content_hash = sha256('isolation')",
+        t=person.tenant_id,
+        u=person.id,
+        m=answer,
+    )
 
 
 @pytest.mark.parametrize("table", TABLES)
@@ -82,8 +118,8 @@ async def test_unfiltered_queries_see_only_the_current_organization(
     query = text(f"SELECT count(*) FROM {table}")  # noqa: S608 - names come from our models
     async with api.session_without_tenant() as db:
         assert await db.scalar(query) == 0, "visible with no organization set"
-    async with api.tenant_session(person.tenant_id) as db:
-        assert await db.scalar(query) == 1
+    async with api.tenant_session(person.tenant_id, person.id) as db:
+        assert await db.scalar(query) >= 1
     async with api.tenant_session(await world.tenant()) as db:
         assert await db.scalar(query) == (1 if table == "tenants" else 0)
 
@@ -132,6 +168,9 @@ async def test_a_person_cannot_change_their_role_outside_their_organization(
         "UPDATE document_versions SET storage_key = 'x'",
         "UPDATE document_versions SET sha256 = sha256('x')",
         "INSERT INTO chunks (content) VALUES ('x')",
+        "UPDATE message_citations SET quote = 'x'",
+        "DELETE FROM answer_runs",
+        "UPDATE conversations SET user_id = uuidv7()",
     ],
 )
 async def test_forbidden_statements(api: Database, person: Person, statement: str) -> None:
@@ -154,6 +193,9 @@ async def worker(settings: ApiSettings, database_urls: DatabaseUrls) -> AsyncIte
         "SELECT token_hash FROM invites",
         "SELECT action FROM audit_events",
         "UPDATE documents SET deleted_at = NULL",
+        "SELECT content FROM messages",
+        "SELECT quote FROM message_citations",
+        "SELECT title FROM conversations",
     ],
 )
 async def test_the_worker_cannot_do_more_than_its_jobs(

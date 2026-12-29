@@ -17,6 +17,10 @@ def settings() -> ApiSettings:
         s3_secret_access_key=SecretStr("secret"),
         embedding_base_url="http://127.0.0.1:1/v1",
         embedding_model="test-model",
+        llm_provider="openai",
+        llm_base_url="http://127.0.0.1:1/v1",
+        llm_model="test-llm",
+        reranker_model="test-reranker",
         access_token_secret=SecretStr("test-only-signing-key-of-sufficient-length"),
         allowed_origins=frozenset({"https://test"}),
     )

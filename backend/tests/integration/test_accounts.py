@@ -9,7 +9,7 @@ from httpx import AsyncClient, Response
 from documind.core.errors import AppError
 from documind.core.settings import MigrationSettings
 from documind.modules import organizations
-from tests.integration.conftest import DatabaseUrls
+from tests.integration.postgres import DatabaseUrls
 from tests.integration.world import PASSWORD, Person, World
 
 NEW_PASSWORD = "marble otter climbing lanterns"

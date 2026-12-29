@@ -93,6 +93,23 @@ RULES = [
     ),
     Rule("POST", "/documents/{document_id}/versions/{version_no}/restore", 202, 403, outsider=404),
     Rule("GET", "/admin/audit", 200, 403),
+    # The conversation is the ordinary user's. Being an admin does not open it.
+    Rule("GET", "/conversations", 200, 200),
+    Rule("POST", "/conversations", 201, 201, {}),
+    Rule("GET", "/conversations/{conversation_id}", 404, 200, outsider=404),
+    Rule("PATCH", "/conversations/{conversation_id}", 404, 200, {"title": "New"}, outsider=404),
+    Rule("GET", "/conversations/{conversation_id}/messages", 404, 200, outsider=404),
+    Rule(
+        "POST",
+        "/conversations/{conversation_id}/messages",
+        404,
+        200,
+        {"content": "Hello?", "client_message_id": "01a2c039-f945-7dbb-ba1b-6416f5340f9e"},
+        outsider=404,
+    ),
+    Rule("PUT", "/messages/{message_id}/feedback", 404, 204, {"rating": "up"}, outsider=404),
+    Rule("DELETE", "/conversations/{conversation_id}", 404, 204, outsider=404),
+    Rule("DELETE", "/conversations", 204, 204),
 ]
 
 
@@ -115,7 +132,10 @@ async def ids(app: FastAPI, world: World, people: dict[str, Person]) -> dict[str
     for number, status in enumerate(("superseded", "active", "failed"), start=1):
         version = await world.version(tenant, document, number, status)
         await app.state.storage.save(f"{tenant}/{version}", io.BytesIO(b"# Old"))
+    conversation, answer = await world.conversation(people["user"])
     return {
+        "conversation_id": conversation,
+        "message_id": answer,
         "version_no": 1,
         "failed_no": 3,
         "deleted_id": await world.document(tenant, collection, deleted=True),

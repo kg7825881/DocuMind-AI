@@ -1,66 +1,29 @@
-import subprocess
-import sys
+import threading
 import time
 from collections.abc import AsyncIterator, Iterator
-from dataclasses import dataclass
-from pathlib import Path
 
 import httpx
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
-from testcontainers.community.postgres import PostgresContainer
 from testcontainers.core.container import DockerContainer
 
 from documind.api.app import create_app
-from documind.core.settings import ApiSettings, Settings
+from documind.core.settings import ApiSettings
 from documind.db.database import Database
+from documind.parser.server import ParserServer
 from documind.providers.storage import BlobStorage
+from tests.integration.library import Library, Worker
+from tests.integration.postgres import DatabaseUrls, connect, start_postgres
 from tests.integration.world import World
-
-BACKEND = Path(__file__).parents[2]
-BOOTSTRAP = BACKEND.parent / "infra/postgres/bootstrap.sh"
-IMAGE = "pgvector/pgvector:0.8.7-pg18"
-
-
-@dataclass(frozen=True)
-class DatabaseUrls:
-    owner: str
-    api: str
-    worker: str
-
-
-def alembic(owner_url: str, *arguments: str) -> None:
-    subprocess.run(  # noqa: S603
-        [sys.executable, "-m", "alembic", *arguments],
-        cwd=BACKEND,
-        env={"DOCUMIND_MIGRATION_DATABASE_URL": owner_url},
-        check=True,
-    )
+from tests.model_server import ModelServer
 
 
 @pytest.fixture(scope="session")
 def database_urls() -> Iterator[DatabaseUrls]:
-    """A real PostgreSQL, set up by the same script and migrations as production."""
-    container = PostgresContainer(IMAGE, username="postgres", password="test", dbname="documind")
-    container.with_volume_mapping(str(BOOTSTRAP), "/docker-entrypoint-initdb.d/bootstrap.sh", "ro")
-    for role in ("OWNER", "API", "WORKER"):
-        container.with_env(f"DOCUMIND_{role}_PASSWORD", "test")
-    with container:
-        address = f"{container.get_container_host_ip()}:{container.get_exposed_port(5432)}"
-        urls = DatabaseUrls(
-            **{
-                role: f"postgresql+asyncpg://documind_{role}:test@{address}/documind"
-                for role in ("owner", "api", "worker")
-            }
-        )
-        alembic(urls.owner, "upgrade", "head")
+    with start_postgres() as urls:
         yield urls
-
-
-def connect(settings: Settings, url: str, **overrides: object) -> Database:
-    return Database(settings.model_copy(update={"database_url": SecretStr(url), **overrides}))
 
 
 @pytest.fixture
@@ -98,13 +61,41 @@ async def storage_settings(settings: ApiSettings, storage_url: str) -> ApiSettin
     return settings
 
 
+@pytest.fixture(scope="session")
+def model_server() -> Iterator[ModelServer]:
+    server = ModelServer()
+    server.start()
+    yield server
+    server.shutdown()
+
+
 @pytest.fixture
-async def app(storage_settings: ApiSettings, database_urls: DatabaseUrls) -> AsyncIterator[FastAPI]:
-    """The real API, connected with the same limited role as in production."""
-    app = create_app(
-        storage_settings.model_copy(update={"database_url": SecretStr(database_urls.api)})
+def models(model_server: ModelServer) -> ModelServer:
+    """The stand-in models, behaving normally until a test changes that."""
+    model_server.reset()
+    return model_server
+
+
+@pytest.fixture
+def api_settings(
+    storage_settings: ApiSettings, database_urls: DatabaseUrls, models: ModelServer
+) -> ApiSettings:
+    """Connected with the same limited role as in production."""
+    return storage_settings.model_copy(
+        update={
+            "database_url": SecretStr(database_urls.api),
+            "embedding_base_url": models.url,
+            "llm_base_url": models.url,
+            "reranker_base_url": models.url,
+        }
     )
+
+
+@pytest.fixture
+async def app(api_settings: ApiSettings) -> AsyncIterator[FastAPI]:
+    app = create_app(api_settings)
     yield app
+    await app.state.answers.close()
     await app.state.database.close()
 
 
@@ -118,3 +109,42 @@ async def client(app: FastAPI) -> AsyncIterator[AsyncClient]:
 @pytest.fixture
 def world(owner: Database, settings: ApiSettings) -> World:
     return World(owner, settings)
+
+
+@pytest.fixture(scope="session")
+def parser_url() -> Iterator[str]:
+    server = ParserServer("127.0.0.1", 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.fixture
+async def worker(
+    world: World,
+    storage_settings: ApiSettings,
+    database_urls: DatabaseUrls,
+    models: ModelServer,
+    parser_url: str,
+) -> Worker:
+    await world.sql("DELETE FROM jobs")  # left by other tests
+    settings = storage_settings.model_copy(
+        update={
+            "database_url": SecretStr(database_urls.worker),
+            "embedding_base_url": models.url,
+            "embedding_batch_size": 2,
+            "parser_url": parser_url,
+        }
+    )
+    return Worker(settings, world)
+
+
+@pytest.fixture
+async def library(client: AsyncClient, world: World) -> Library:
+    tenant = await world.tenant()
+    library = Library(
+        client, world, await world.person(tenant, "admin"), await world.person(tenant)
+    )
+    library.collection = await world.collection(tenant, "organization")
+    return library

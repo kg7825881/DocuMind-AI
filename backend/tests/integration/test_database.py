@@ -13,7 +13,7 @@ from documind.cli import check_database
 from documind.core.settings import ApiSettings, Settings
 from documind.db.database import Database
 from documind.db.models import Base
-from tests.integration.conftest import DatabaseUrls, alembic, connect
+from tests.integration.postgres import DatabaseUrls, alembic, connect
 
 
 @pytest.fixture

@@ -10,6 +10,7 @@ from sqlalchemy import text
 from documind.core.settings import ApiSettings
 from documind.db.database import Database
 from documind.modules.identity.tokens import AccessClaims, create_access_token
+from tests.model_server import embed
 
 PASSWORD = "violet tractor humming sideways"
 _PASSWORD_HASH = PasswordHasher(time_cost=1, memory_cost=64).hash(PASSWORD)
@@ -130,6 +131,65 @@ class World:
                 document=document_id,
             )
         return version_id
+
+    async def conversation(self, person: Person) -> tuple[UUID, UUID]:
+        """One question and its answer. Returns the conversation and the answer."""
+        conversation: UUID = await self.sql(
+            "INSERT INTO conversations (tenant_id, user_id, title, collection_ids)"
+            " VALUES (:t, :u, 'x', '{}') RETURNING id",
+            t=person.tenant_id,
+            u=person.id,
+        )
+        question = await self.sql(
+            "INSERT INTO messages (tenant_id, conversation_id, role, content, status,"
+            " client_message_id) VALUES (:t, :c, 'user', 'x', 'complete', uuidv7()) RETURNING id",
+            t=person.tenant_id,
+            c=conversation,
+        )
+        answer: UUID = await self.sql(
+            "INSERT INTO messages (tenant_id, conversation_id, role, question_id, content, status)"
+            " VALUES (:t, :c, 'assistant', :q, 'secret', 'complete') RETURNING id",
+            t=person.tenant_id,
+            c=conversation,
+            q=question,
+        )
+        return conversation, answer
+
+    async def passage(
+        self, document_id: UUID, content: str, heading: str = "Section", *, line: int = 1
+    ) -> UUID:
+        """One searchable passage in the document's active version, embedded like the rest."""
+        await self.sql(
+            "INSERT INTO embedding_profiles (model, dimensions) VALUES ('test-model', 1024)"
+            " ON CONFLICT DO NOTHING"
+        )
+        await self.sql(
+            "UPDATE document_versions SET chunk_count = coalesce(chunk_count, 0) + 1"
+            " WHERE id = (SELECT active_version_id FROM documents WHERE id = :id)",
+            id=document_id,
+        )
+        header = f"Handbook > {heading}"
+        chunk_id: UUID = await self.sql(
+            "INSERT INTO chunks (tenant_id, document_id, version_id, ordinal, content,"
+            " context_header, heading_path, token_count, line_start, line_end)"
+            " SELECT d.tenant_id, d.id, d.active_version_id, v.chunk_count, :content,"
+            " :header, ARRAY[:heading], 20, :line, :line"
+            " FROM documents d JOIN document_versions v ON v.id = d.active_version_id"
+            " WHERE d.id = :id RETURNING id",
+            id=document_id,
+            content=content,
+            header=header,
+            heading=heading,
+            line=line,
+        )
+        await self.sql(
+            "INSERT INTO chunk_embeddings (tenant_id, chunk_id, profile_id, version_id, embedding)"
+            " SELECT c.tenant_id, c.id, p.id, c.version_id, CAST(CAST(:vector AS text) AS halfvec)"
+            " FROM chunks c, embedding_profiles p WHERE c.id = :id AND p.model = 'test-model'",
+            id=chunk_id,
+            vector=str(embed(f"{header} {content}", 1024)),
+        )
+        return chunk_id
 
     async def grant(self, kind: str, target_id: UUID, person: Person) -> None:
         await self.sql(
