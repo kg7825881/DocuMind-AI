@@ -47,6 +47,23 @@ test('an admin uploads files, and opens a PDF at the cited page', async ({ page,
   await expectAccessible(page)
 })
 
+test('files stay chosen after other changes in the upload window', async ({ page, world }) => {
+  await signIn(page, world.admin, '/documents')
+  await page.getByRole('button', { name: 'Upload documents' }).click()
+  const dialog = page.getByRole('dialog')
+  const files = dialog.getByLabel(/Drop files here/)
+  const closed = dialog.getByLabel(/Keep closed to everyone/)
+  const note = (name: string) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(name) })
+
+  await closed.check()
+  await files.setInputFiles(note('first.txt'))
+  await expect(dialog.getByRole('button', { name: 'Upload 1 file' })).toBeEnabled()
+  await closed.uncheck()
+  await files.setInputFiles([note('second.txt'), note('third.txt')])
+  await dialog.getByRole('button', { name: 'Upload 3 files' }).click()
+  await expect(dialog.getByText('Uploaded')).toHaveCount(3)
+})
+
 test('a document is replaced, restored, closed and deleted', async ({ page, world }) => {
   test.setTimeout(150_000)
   const { api, handbook, admin } = world

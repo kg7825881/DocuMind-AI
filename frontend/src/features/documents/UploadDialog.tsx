@@ -45,16 +45,17 @@ export function UploadDialog({
 
   const change = (key: string, next: Partial<Item>) =>
     setItems((all) => all.map((item) => (item.key === key ? { ...item, ...next } : item)))
-  const add = (files: FileList | null) =>
-    setItems((all) => [
-      ...all,
-      ...Array.from(files ?? [], (file): Item => ({
-        key: crypto.randomUUID(),
-        file,
-        state: 'waiting',
-        share: 0,
-      })),
-    ])
+  function add(files: FileList | null) {
+    // Read now, not inside setItems: React may run that later, when the browser has already
+    // emptied the list.
+    const added = Array.from(files ?? [], (file): Item => ({
+      key: crypto.randomUUID(),
+      file,
+      state: 'waiting',
+      share: 0,
+    }))
+    setItems((all) => [...all, ...added])
+  }
 
   const pending = items.filter((item) => item.state === 'waiting' || item.state === 'failed')
   const isSending = items.some((item) => item.state === 'sending')
