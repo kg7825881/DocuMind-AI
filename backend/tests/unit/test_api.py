@@ -1,5 +1,7 @@
 import json
+import os
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -132,3 +134,12 @@ async def test_metrics_do_not_create_a_label_per_unknown_path(client: AsyncClien
     body = (await client.get("/metrics")).text
     assert 'route="unmatched"' in body
     assert "wp-admin" not in body
+
+
+def test_the_frontend_is_generated_from_the_current_api(settings: ApiSettings) -> None:
+    """After changing an endpoint, run ``make api-types``."""
+    schema = json.dumps(create_app(settings).openapi(), indent=2, ensure_ascii=False) + "\n"
+    file = Path(__file__).parents[3] / "frontend" / "openapi.json"
+    if os.environ.get("UPDATE_API_SCHEMA"):
+        file.write_text(schema)
+    assert file.read_text() == schema, "run make api-types"
