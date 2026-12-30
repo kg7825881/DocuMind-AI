@@ -57,7 +57,7 @@ The keyword search function runs outside row-level security, for speed. It is co
 | Session length | Ends after 14 days unused, and after 90 days regardless |
 | Per request | Session, membership and role are read from the database |
 | Login abuse | 10 attempts per email and 100 per address in 15 minutes, counted before checking the password. Unknown emails get the same limit, message and hashing work, so they cannot be told apart |
-| Links | Single use, stored hashed, never create access to an account that already exists elsewhere |
+| Links | Single use, stored hashed, never create access to an account that already exists elsewhere. The token follows a `#`, which browsers never send, so it reaches no server log on the way |
 | First admin | Created by an operator command that needs the database owner's password. There is no public sign-up |
 
 **Trade-off:** checking the database on every request gives up the usual "stateless JWT" benefit. We do it so that deactivating a user or removing a grant works immediately (FR-A5). The cost is one indexed query, and the epoch needed for caching is read at the same time.
@@ -72,7 +72,7 @@ The keyword search function runs outside row-level security, for speed. It is co
 | Malicious file | Section 5 | Unknown parser vulnerabilities. An attacker could falsify the text of their own file, but reach nothing else |
 | Prompt injection | Section 6 | **Not fully preventable** |
 | Stolen token | Short life, memory only, rotation with reuse detection | An active XSS attack could act within an open tab |
-| XSS | Sanitized Markdown, no raw HTML, strict content security policy | |
+| XSS | Markdown without raw HTML, links or images; a content security policy that allows no inline scripts or styles and no other host | |
 | CSRF | Bearer header for the API; strict cookie plus origin check for auth routes | |
 | API abuse and runaway cost | 15 questions a minute per user, one running answer per user, daily token budgets per user and organization | A question asked just below the budget can exceed it by one answer |
 | Leaked credentials | Secrets from the environment, secret scanning in CI, services never use the database owner role | |
@@ -88,6 +88,7 @@ The keyword search function runs outside row-level security, for speed. It is co
 5. Storage keys are generated. The user's filename is only ever displayed, escaped.
 6. Files are opened only in the `parser` container, which has its own user, a read-only disk, no passwords, 4 GB of memory, and a network that reaches nothing but the worker. Each file gets a new process with a time limit, so a hostile one cannot see the next. CI tries to reach the other services and the internet from inside it.
 7. Files are served through the API after an access check, with `nosniff`, a sandboxing policy, and always as `attachment`. The bucket is private.
+8. The web app fetches a file with its token and shows it without running it: text and CSV as plain text, and PDF in the browser's own viewer. The type is set by us, never taken from the file, so an uploaded web page cannot run at our address. Downloads carry a type that no browser opens.
 
 **Why not pre-signed storage links?** They keep working after access is revoked. Proxying costs some bandwidth and makes revocation immediate. If bandwidth becomes a problem, links valid for under a minute are the fallback.
 
