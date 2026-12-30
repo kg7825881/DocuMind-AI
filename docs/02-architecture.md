@@ -218,17 +218,18 @@ documind/
 │   │       ├── ingestion/      # chunking, pipeline, cleanup
 │   │       ├── retrieval/
 │   │       ├── conversations/
-│   │       └── insights/
+│   │       └── insights.py     # numbers for the admin pages
 │   ├── evaluation/             # documents, questions, measurements
 │   └── tests/                  # unit/ integration/
 ├── frontend/
+│   ├── openapi.json            # the API's description, checked by a backend test
+│   ├── e2e/                    # Playwright: main flows and accessibility
 │   └── src/
-│       ├── app/                # router, providers, layouts
-│       ├── features/           # auth, chat, documents, collections,
-│       │                       # users, insights, evaluation
-│       ├── components/ui/
-│       └── lib/api/            # client generated from OpenAPI
-├── e2e/                        # Playwright
+│       ├── app/                # routes, layout, shared queries
+│       ├── features/           # account, chat, documents, collections,
+│       │                       # people, overview, activity
+│       ├── ui/                 # buttons, fields, dialogs, tables
+│       └── api/                # session, client, types generated from openapi.json
 └── infra/                      # proxy, Prometheus, Grafana
 ```
 
