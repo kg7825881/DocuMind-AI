@@ -80,8 +80,13 @@ class Chat:
     async def call(self, method: str, path: str, body: Any = None) -> Response:
         return await self.client.request(method, path, json=body, headers=self.person.headers)
 
-    async def start(self, collections: list[UUID] | None = None) -> "Chat":
-        body = {"collection_ids": [str(c) for c in collections or []]}
+    async def start(
+        self, collections: list[UUID] | None = None, documents: list[UUID] | None = None
+    ) -> "Chat":
+        body = {
+            "collection_ids": [str(c) for c in collections or []],
+            "document_ids": [str(d) for d in documents or []],
+        }
         response = await self.call("POST", "/conversations", body)
         assert response.status_code == 201, response.text
         self.id = response.json()["id"]
@@ -261,6 +266,41 @@ async def test_a_conversation_can_be_limited_to_collections(
     assert (await limited.ask("Which badge colour?")).text == "The badge colour is blue. [S1]"
     response = await limited.call("POST", "/conversations", {"collection_ids": [str(hidden)]})
     assert (response.status_code, response.json()["code"]) == (422, "unknown_collection")
+
+
+async def test_a_conversation_can_be_limited_to_documents(
+    client: AsyncClient, library: Library, world: World
+) -> None:
+    tenant = library.admin.tenant_id
+    red, blue = [await world.document(tenant, library.collection) for _ in range(2)]
+    await world.passage(red, "The badge colour is red.")
+    await world.passage(blue, "The badge colour is blue.")
+    closed = await world.document(tenant, await world.collection(tenant))
+    await world.passage(closed, "The badge colour is secret.")
+
+    listed = await client.get(f"/documents?id={red}&id={closed}", headers=library.user.headers)
+    assert [item["id"] for item in listed.json()["items"]] == [str(red)]
+
+    chat = await Chat(client, library.user).start(documents=[red])
+    assert (await chat.ask("Which badge colour?")).text == "The badge colour is red. [S1]"
+
+    path = f"/conversations/{chat.id}"
+    changed = await chat.call("PATCH", path, {"document_ids": [str(blue)]})
+    assert changed.json()["document_ids"] == [str(blue)]
+    assert (await chat.ask("Which badge colour?")).text == "The badge colour is blue. [S1]"
+    renamed = await chat.call("PATCH", path, {"title": "Badges"})
+    assert renamed.json()["document_ids"] == [str(blue)]
+
+    for method, target in (("POST", "/conversations"), ("PATCH", path)):
+        response = await chat.call(method, target, {"document_ids": [str(red), str(closed)]})
+        assert (response.status_code, response.json()["code"]) == (422, "unknown_document")
+
+    # Losing the only chosen document must not widen the search to everything else.
+    deleted = await client.delete(f"/documents/{blue}", headers=library.admin.headers)
+    assert deleted.status_code == 204
+    answer = await chat.ask("Which badge colour is it now?")
+    assert answer.one("done")["grounding"] == "declined"
+    assert "red" not in answer.text
 
 
 async def test_conversations_belong_to_one_person(
