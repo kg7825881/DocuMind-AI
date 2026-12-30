@@ -282,8 +282,9 @@ class Conversation(Base):
     tenant_id: Mapped[UUID]
     user_id: Mapped[UUID]
     title: Mapped[str] = mapped_column(server_default=FetchedValue())
-    # Empty means everything the person can read.
+    # The search is limited to these. Both empty means everything the person can read.
     collection_ids: Mapped[list[UUID]] = mapped_column(ARRAY(Uuid), server_default=FetchedValue())
+    document_ids: Mapped[list[UUID]] = mapped_column(ARRAY(Uuid), server_default=FetchedValue())
     created_at: Mapped[datetime] = _generated_time()
     last_message_at: Mapped[datetime] = _generated_time()
 
