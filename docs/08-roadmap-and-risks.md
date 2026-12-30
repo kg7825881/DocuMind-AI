@@ -18,8 +18,6 @@ Each phase ends with a working demonstration, passing tests, updated docs and yo
 
 Phase 4 is the largest and will be split: first TXT and Markdown end to end including updates and deletion, then PDF, DOCX and CSV. That proves the lifecycle before parsing adds complexity.
 
-Until Phase 6, features are demonstrated through the API and its generated docs page.
-
 ## 2. Risks
 
 | # | Risk | Likelihood | Impact | Mitigation |
@@ -74,12 +72,15 @@ Two rules apply from Phase 2 so these gates stay reachable:
 | 3. Identity and access | Approved 2026-12-28 |
 | 4. Documents, part 1: TXT and Markdown | Approved 2026-12-28 |
 | 4. Documents, part 2: PDF, DOCX, CSV | Approved 2026-12-29 |
-| 5. RAG engine | Built 2026-12-29, awaiting approval |
+| 5. RAG engine | Approved 2026-12-30 |
+| 6. Frontend | Built 2026-12-30, awaiting approval |
 
 **Measured in Phase 4:** a dense 50-page PDF (the first 50 pages of the Bash manual) was ready in 77 seconds on one worker on a 16 GB M3, against a target of 180 (NFR-4). Reading took 46 seconds in Docker without a GPU, and embedding 353 passages took 30. Reading 158 pages took 223 seconds, so time per page grows somewhat with length. The parser used at most 950 MB of memory.
 
 To revisit: CI ignores one Pillow advisory (CVE-2026-137940) that has no fix yet and concerns a function nothing here uses. Remove the exception from the `Makefile` once a fixed version is out.
 
 **Measured in Phase 5:** see [the results](03-rag-pipeline.md#results) and [latency](03-rag-pipeline.md#latency). Retrieval missed its target of 800 ms because of reranking, on a laptop in Low Power Mode.
+
+**Accessibility in Phase 6:** automated checks find no WCAG 2.1 A or AA problem on the main pages. They cannot judge everything, so someone should still use the main flows with a screen reader before the pilot.
 
 Carried forward: the hosted model has not been tried with a real key; retrieval latency needs measuring on the hardware of a real deployment (Phase 8).
