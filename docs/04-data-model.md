@@ -110,6 +110,8 @@ Refresh tokens and links start with the organization's ID, so they can be looked
 
 `answer_runs` holds no text, so admins may see totals from it. The rewritten question is not stored at all.
 
+Admins also see how often each document was cited, and the comments on ratings. Row-level security hides both from everyone but the owner of the conversation, so two database functions, `count_citing_answers` and `read_feedback`, return just that: counts per document, and the rating, comment and time, without the person, question or answer. They check for themselves that the current user is an active admin of the current organization, so a mistake in the API cannot open them to others.
+
 ### Evaluation and audit
 
 | Table | Columns | Notes |
