@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help env models reranker up down logs check organization reset-link lint test evaluate security
+.PHONY: help env models reranker up down logs check organization reset-link api-types lint test test-browser evaluate security
 
 help: ## Show this list
 	@awk -F ':.*## ' '/^[a-z-]+:.*## /{printf "  %-13s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -34,6 +34,10 @@ organization: ## Create an organization: make organization NAME="Acme" ADMIN=you
 reset-link: ## Create a password reset link: make reset-link EMAIL=you@example.com
 	@docker compose run --rm --no-deps migrate documind reset-password "$(EMAIL)"
 
+api-types: ## Update the frontend's types after changing an endpoint
+	cd backend && UPDATE_API_SCHEMA=1 uv run pytest -q tests/unit/test_api.py -k current_api
+	cd frontend && npm run api
+
 lint: ## Check formatting, types and module boundaries
 	cd backend && uv run ruff format --check . && uv run ruff check . && uv run mypy && uv run lint-imports
 	cd frontend && npm run lint && npm run typecheck
@@ -41,6 +45,9 @@ lint: ## Check formatting, types and module boundaries
 test: ## Run all tests (needs Docker)
 	cd backend && uv run pytest
 	cd frontend && npm test
+
+test-browser: ## Try the main flows in Chrome. Leaves test organizations behind
+	cd frontend && npm run test:e2e
 
 evaluate: ## Measure search quality with real models. For answers too: make evaluate ARGS=--answers
 	cd backend && uv run python -m evaluation.run $(ARGS)
