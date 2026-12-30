@@ -96,12 +96,12 @@ Always limited to the caller, admins included.
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/admin/overview` | Counts, recent failures, headline usage |
-| GET | `/admin/usage` | Questions, tokens, latency, declines over time |
-| GET | `/admin/documents/usage` | Most and least cited documents |
-| GET | `/admin/health` | Dependency status, queue depth, oldest job |
-| GET | `/admin/audit` | Audit events |
-| GET | `/admin/eval/datasets` | Datasets |
+| GET | `/admin/overview` | Counts of documents, collections and people; newest failures |
+| GET | `/admin/usage?days=30` | Questions, outcomes and tokens per day (UTC); latency; ratings, with comments but not who wrote them |
+| GET | `/admin/documents/usage?days=30` | Most cited documents, and those never cited |
+| GET | `/admin/health` | Whether each model, storage and the cache respond; queue length and oldest job |
+| GET | `/admin/audit` | Audit events, with the current names of people and things |
+| GET | `/admin/eval/datasets` | Datasets (Phase 7, like the rest below) |
 | GET, POST | `/admin/eval/runs` | List, or start a run with an estimated cost |
 | GET | `/admin/eval/runs/{id}` | Metrics and per-case results |
 | GET | `/admin/eval/compare?runs=a,b` | Paired comparison |
