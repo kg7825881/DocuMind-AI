@@ -36,7 +36,7 @@ It recovers reading order, headings and tables, which decide chunk quality. MIT 
 **Cost:** Docling is slow and brings PyTorch, so it is installed only in the worker image.
 
 ### D6. React with Vite, not Next.js
-Everything is behind a login, so server rendering and SEO add nothing. A static build is simpler to host and keeps one backend. TanStack Query handles server data; shadcn/ui on Radix provides accessible components.
+Everything is behind a login, so server rendering and SEO add nothing. A static build is simpler to host and keeps one backend. TanStack Query handles server data. Components are our own, on the browser's native elements; see [Settled in Phase 6](#settled-in-phase-6).
 
 ### D7. JWT access tokens with rotating refresh tokens
 As you asked. Because we check the database on each request, plain server-side sessions would be equally secure and simpler. JWT stays useful if other clients or services need to verify callers.
@@ -52,7 +52,7 @@ See [03-rag-pipeline.md](03-rag-pipeline.md#grounding-and-citations). One code p
 | Area | Choice |
 |---|---|
 | Backend | Python 3.13, FastAPI, Pydantic v2, SQLAlchemy 2 async with asyncpg, Alembic, `uv` |
-| Frontend | React, TypeScript strict, Vite, Tailwind, shadcn/ui, TanStack Query, React Router |
+| Frontend | React, TypeScript strict, Vite, Tailwind, TanStack Query, React Router |
 | Data | PostgreSQL 18, pgvector, Redis, SeaweedFS or S3 |
 | Jobs | Celery 5 with beat |
 | Models | Anthropic SDK; OpenAI-compatible adapter; Ollama locally |
@@ -91,6 +91,16 @@ Your machine has Python 3.14. The project uses 3.13, installed by `uv`, because 
 - **Neighbouring passages are not merged,** as first planned. Each stays a source of its own, so a citation points to one place.
 - **No library for retrieval pipelines** such as LangChain. The whole path is a few hundred lines, and every step carries an access rule that must be easy to see.
 - **The reranker is a small HTTP service in this repository,** in the format several hosted services use, so either can be chosen by configuration.
+
+### Settled in Phase 6
+
+- **Native dialogs, menus and fields instead of shadcn/ui on Radix,** as first planned. Radix adds inline styles, which our security policy blocks, and allowing them would weaken it for the whole app. Browsers now provide accessible dialogs themselves.
+- **PDFs open in the browser's own viewer,** not in pdf.js. It is faster, needs no extra megabyte of code and runs apart from our page. **Cost:** it can go to the cited page but not highlight the passage, so the quote stays next to the answer. Browsers without a viewer, such as many on phones, offer a download.
+- **Word files show the quote and a download.** Showing them faithfully needs a conversion service.
+- **Yellow means evidence and nothing else.** A numbered marker in an answer and the passage behind it are visibly the same thing. The typeface, Atkinson Hyperlegible Next, was made for people with low vision, and is served by us.
+- **A running answer belongs to the app, not to the chat page,** so looking something up meanwhile does not stop it. Closing the tab does.
+- **Types come from the API's own description.** `frontend/openapi.json` is committed, and tests fail if it or the types made from it are out of date.
+- **Browser tests run against the real stack,** through its proxy, so headers, cookies and streaming take part. Only the models are stand-ins. They check accessibility on every main page, in light and dark, and at 320 pixels wide.
 
 ## 4. Architecture review
 
