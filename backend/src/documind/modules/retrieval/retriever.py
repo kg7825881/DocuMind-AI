@@ -120,6 +120,7 @@ class Retriever:
             str(scope.reader.user_id),
             scope.reader.is_admin,
             sorted(map(str, scope.collection_ids)),
+            sorted(map(str, scope.document_ids)),
             asdict(self._config),
             self._embedder.model,
             self._embedder.query_prefix,

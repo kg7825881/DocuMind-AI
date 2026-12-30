@@ -61,6 +61,7 @@ class Question:
     conversation_id: UUID
     asked: store.Asked
     collection_ids: tuple[UUID, ...]
+    document_ids: tuple[UUID, ...] = ()
 
 
 @dataclass
@@ -242,7 +243,7 @@ class AnswerService:
                 standalone = await self._rewrite(question.text, history, draft)
             rewriting_ms = timer.stage_ms["rewrite"]
         draft.retrieval = await self._retriever.find(
-            Scope(reader, question.collection_ids), standalone
+            Scope(reader, question.collection_ids, question.document_ids), standalone
         )
         if rewriting_ms is not None:
             draft.retrieval.stage_ms["rewrite"] = rewriting_ms

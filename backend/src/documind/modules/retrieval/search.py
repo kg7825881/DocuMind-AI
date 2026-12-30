@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import ARRAY, Float, Select, Uuid, column, func, literal, select, text, true
+from sqlalchemy import ARRAY, Float, Select, Uuid, column, func, literal, or_, select, text, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from documind.db.models import (
@@ -25,16 +25,24 @@ _INDEX_RESULTS = 200
 
 @dataclass(frozen=True)
 class Scope:
-    """Whose question it is, and the collections it is limited to. Empty means all."""
+    """Whose question it is, and what it is limited to: these collections and documents.
+
+    Both empty means everything. A chosen document that is gone or closed still counts as
+    chosen, so losing access never widens the search.
+    """
 
     reader: Reader
     collection_ids: tuple[UUID, ...] = ()
+    document_ids: tuple[UUID, ...] = ()
 
 
 def _documents(scope: Scope) -> Select[Document]:
+    chosen = or_(
+        Document.collection_id.in_(scope.collection_ids), Document.id.in_(scope.document_ids)
+    )
     return readable_documents(scope.reader).where(
         Document.active_version_id.is_not(None),
-        Document.collection_id.in_(scope.collection_ids) if scope.collection_ids else true(),
+        chosen if scope.collection_ids or scope.document_ids else true(),
     )
 
 

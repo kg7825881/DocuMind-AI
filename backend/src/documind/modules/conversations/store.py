@@ -64,28 +64,43 @@ async def get(db: AsyncSession, reader: Reader, conversation_id: UUID) -> Conver
 
 
 async def create(
-    db: AsyncSession, reader: Reader, title: str, collection_ids: AbstractCollection[UUID]
+    db: AsyncSession,
+    reader: Reader,
+    title: str,
+    collection_ids: AbstractCollection[UUID],
+    document_ids: AbstractCollection[UUID],
 ) -> Conversation:
-    wanted = set(collection_ids)
-    known = set(
-        await db.scalars(
-            readable_collections(reader)
-            .where(Collection.id.in_(wanted))
-            .with_only_columns(Collection.id)
-        )
-    )
-    if known != wanted:
-        raise InvalidInputError("Some of these collections do not exist", code="unknown_collection")
-    conversation = Conversation(
-        tenant_id=reader.tenant_id,
-        user_id=reader.user_id,
-        title=title,
-        collection_ids=sorted(wanted),
-    )
+    conversation = Conversation(tenant_id=reader.tenant_id, user_id=reader.user_id, title=title)
+    await limit(db, reader, conversation, collection_ids, document_ids)
     db.add(conversation)
     await db.flush()
     await db.refresh(conversation)
     return conversation
+
+
+async def limit(
+    db: AsyncSession,
+    reader: Reader,
+    conversation: Conversation,
+    collection_ids: AbstractCollection[UUID],
+    document_ids: AbstractCollection[UUID],
+) -> None:
+    """Search only these from the next question on. Both empty means everything."""
+    collections, documents = set(collection_ids), set(document_ids)
+    known = await db.scalars(
+        readable_collections(reader)
+        .where(Collection.id.in_(collections))
+        .with_only_columns(Collection.id)
+    )
+    if set(known) != collections:
+        raise InvalidInputError("Some of these collections do not exist", code="unknown_collection")
+    known = await db.scalars(
+        readable_documents(reader).where(Document.id.in_(documents)).with_only_columns(Document.id)
+    )
+    if set(known) != documents:
+        raise InvalidInputError("Some of these documents do not exist", code="unknown_document")
+    conversation.collection_ids = sorted(collections)
+    conversation.document_ids = sorted(documents)
 
 
 async def delete_all(db: AsyncSession, reader: Reader) -> None:

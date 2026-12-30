@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+from collections.abc import Collection as AbstractCollection
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import PurePosixPath
@@ -422,6 +423,7 @@ def filtered(
     media_type: str | None,
     search: str | None,
     status: str | None,
+    ids: AbstractCollection[UUID] | None = None,
 ) -> Select[Document, DocumentVersion | None, DocumentVersion | None]:
     shown_type = func.coalesce(ActiveVersion.media_type, LatestVersion.media_type)
     return documents.where(
@@ -429,4 +431,5 @@ def filtered(
         shown_type == media_type if media_type else true(),
         Document.title.icontains(search, autoescape=True) if search else true(),
         LatestVersion.status == status if status else true(),
+        Document.id.in_(ids) if ids else true(),
     )
