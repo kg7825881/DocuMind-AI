@@ -51,7 +51,9 @@ The larger `qwen3-embedding:8b` also works, but processed only about 65 tokens p
 | `make evaluate` | Measure search with real models, in a temporary database. `ARGS="--large --answers"` adds similar documents and checks answers, which takes much longer |
 | `make logs` | Follow the application logs |
 | `make lint` | Formatting, types and module boundaries |
-| `make test` | All tests. Database tests start their own temporary PostgreSQL |
+| `make test` | All tests except those in a browser. Database tests start their own temporary PostgreSQL |
+| `make test-browser` | The main flows and accessibility, in your installed Google Chrome. Use a disposable stack, with stand-in models (below) |
+| `make api-types` | Update the frontend after changing an endpoint |
 | `make security` | Known vulnerabilities and licences |
 | `./scripts/test-outages.sh` | Stop Redis and PostgreSQL in turn and check the behaviour |
 | `./scripts/test-documents.py` | Upload, replace and delete a document, killing the worker halfway. Use a disposable stack |
@@ -70,17 +72,17 @@ There is no public sign-up, so the first organization comes from a command:
 make organization NAME="Acme" ADMIN=you@example.com
 ```
 
-It prints a one-time token. Until the screens exist, use the [API page](http://localhost:8000/api/docs):
+It prints a link that works once. Open it, choose a name and password, and sign in. The app then leads you to the next steps: create a collection, upload documents, and ask something.
 
-1. `POST /auth/invites/accept` with the token, a password and your name.
-2. `POST /auth/login` with your email and password. Copy `access_token` from the answer.
-3. Press **Authorize**, paste it, and try any endpoint. It lasts 10 minutes; `POST /auth/refresh` gives another.
+Invite others under **People**. DocuMind sends no email, so you pass each link on yourself. If the only admin forgets their password, this prints a link to set a new one:
 
-To add a document, create a collection with `POST /collections`, then send a `.pdf`, `.docx`, `.csv`, `.txt` or `.md` file to `POST /documents`. `GET /documents/{id}` shows its progress, and `GET /documents/{id}/versions/1/preview` shows the passages found.
+```bash
+make reset-link EMAIL=you@example.com
+```
 
-To ask something, create a conversation with `POST /conversations` (an empty body `{}` will do), then send the question to `POST /conversations/{id}/messages` with any new UUID as `client_message_id`. The API page shows the whole answer at once when it is finished.
+The links start with `DOCUMIND_WEB_URL`, which Compose sets to `http://localhost:<WEB_PORT>`.
 
-If the only admin forgets their password, `make reset-link EMAIL=you@example.com` prints a reset token for step 1.
+To try the API directly, open the [API page](http://localhost:8000/api/docs), send your email and password to `POST /auth/login`, press **Authorize** and paste the `access_token`. It lasts 10 minutes.
 
 Use `localhost`, not `127.0.0.1`: the refresh cookie accepts only known addresses. It is also marked Secure, which Safari may refuse over plain HTTP, so use another browser locally.
 
@@ -92,7 +94,19 @@ With the stack running:
 cd frontend && npm ci && npm run dev
 ```
 
-Vite serves <http://localhost:5173> with instant reload and forwards API calls to the running stack.
+Vite serves <http://localhost:5173> with instant reload and forwards API calls to the running stack. The security policy applies only in the real build, so check new kinds of content at port 8080 too.
+
+### Browser tests
+
+They expect the stand-in models, whose answers are predictable, and leave test organizations behind. So use a separate copy of the repository with its own project name, image names and ports, or let CI run them. The stand-ins start with:
+
+```bash
+python3 backend/tests/model_server.py 11434
+```
+
+To use them, set `DOCUMIND_RERANKER_BASE_URL=http://host.docker.internal:11434` in that copy's `.env`, and quit Ollama, which uses the same port.
+
+Each run signs in dozens of times. After a few runs within 15 minutes, the limit of 100 sign-ins per address refuses more.
 
 ## 2. What runs
 
@@ -132,6 +146,15 @@ Declare `caller: Member` or `caller: Admin` as a parameter. It verifies the pers
 
 Anything that lists or opens documents starts from `readable_documents(caller.reader)` in `modules/access.py`. Anything that changes who can read what calls `bump_knowledge_epoch` in the same transaction.
 
+The frontend's types come from the API, so run `make api-types` as well. A test fails if you forget.
+
+### Adding a page
+Add a route in `app/routes.tsx`, and wrap it in `AdminOnly` if it is for admins. That only avoids a confusing page; **the API decides what anyone may see**. Fetch with `api` from `api/client.ts` inside a query, and show `Waiting` until there is data. It covers loading, failure and trying again.
+
+- Use the parts in `ui/`. Yellow (`marker`, `marked`) is only for evidence.
+- No inline scripts, `<style>` elements or other hosts: the security policy blocks them.
+- Call `expectAccessible(page)` in its browser test.
+
 ### Adding a background job
 Add a type to `jobs`, call `jobs.add` in the same transaction as the change that needs it, and handle it in `ingestion/runner.py`. A job can run twice or stop anywhere, so:
 
@@ -147,7 +170,7 @@ Write a function in `parser/` that returns `Block`s with their location, call it
 ### Adding a migration
 
 ```bash
-cd backend && uv run alembic revision -m "add something" --rev-id 0007
+cd backend && uv run alembic revision -m "add something" --rev-id 0008
 ```
 
 Write the SQL by hand, including the policy and grants. Each migration must work while the previous application version is still running: add first, switch code, remove in a later release.
@@ -163,8 +186,8 @@ Logs are JSON. Only fields listed in `ALLOWED_FIELDS` are written. Others are dr
 | Job | Checks |
 |---|---|
 | `backend` | Format, lint, types, module boundaries, tests against real PostgreSQL and storage |
-| `frontend` | Lint, tests, types, production build |
-| `stack` | Builds and starts everything, then runs `make check`, the outage, sign-in, document and answer tests. A small stand-in replaces the models |
+| `frontend` | Lint, tests, types, whether the API types are current, production build |
+| `stack` | Builds and starts everything, then runs `make check`, the outage, sign-in, document and answer tests, and the browser tests with accessibility checks. A small stand-in replaces the models |
 | `supply-chain` | Vulnerabilities, licences, and secrets anywhere in Git history |
 
 GitHub Actions are pinned to exact commits, so a changed tag cannot alter the build.
