@@ -133,6 +133,8 @@ class MigrationSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="DOCUMIND_", extra="ignore")
 
     migration_database_url: SecretStr
+    # Where people open the app, for one-time links.
+    web_url: str = "http://localhost:8080"
 
 
 @lru_cache
