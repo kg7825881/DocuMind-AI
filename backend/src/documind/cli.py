@@ -157,18 +157,21 @@ async def init_storage(settings: Settings) -> bool:
 
 
 async def create_organization(name: str, admin_email: str) -> bool:
-    async with organizations.owner_session(MigrationSettings()) as db:
+    settings = MigrationSettings()
+    async with organizations.owner_session(settings) as db:
         token = await organizations.create_organization(db, name, admin_email)
-    print(f"Created {name}. One-time invite token for {admin_email}, valid for 7 days:")
-    print(token.value)
+    print(f"Created {name}. One-time invite link for {admin_email}, valid for 7 days:")
+    # After "#", which browsers never send to a server, so it cannot end up in a log.
+    print(f"{settings.web_url}/join#{token.value}")
     return True
 
 
 async def reset_password(email: str) -> bool:
-    async with organizations.owner_session(MigrationSettings()) as db:
+    settings = MigrationSettings()
+    async with organizations.owner_session(settings) as db:
         token = await organizations.create_reset_link(db, email)
-    print(f"One-time password reset token for {email}, valid for 24 hours:")
-    print(token.value)
+    print(f"One-time password reset link for {email}, valid for 24 hours:")
+    print(f"{settings.web_url}/reset#{token.value}")
     return True
 
 
