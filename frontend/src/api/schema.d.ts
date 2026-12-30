@@ -567,8 +567,11 @@ export interface paths {
         delete: operations["delete_conversation_api_v1_conversations__conversation_id__delete"];
         options?: never;
         head?: never;
-        /** Rename Conversation */
-        patch: operations["rename_conversation_api_v1_conversations__conversation_id__patch"];
+        /**
+         * Update Conversation
+         * @description Rename it, or change what the next questions search.
+         */
+        patch: operations["update_conversation_api_v1_conversations__conversation_id__patch"];
         trace?: never;
     };
     "/api/v1/conversations/{conversation_id}/messages": {
@@ -947,15 +950,27 @@ export interface components {
             title: string;
             /**
              * Collection Ids
-             * @description Search only these. Empty means everything you can read
+             * @description Search only these and the chosen documents. If both are empty, everything you can read
              * @default []
              */
             collection_ids: string[];
+            /**
+             * Document Ids
+             * @default []
+             */
+            document_ids: string[];
         };
-        /** ConversationUpdate */
+        /**
+         * ConversationUpdate
+         * @description What is left out stays as it is.
+         */
         ConversationUpdate: {
             /** Title */
-            title: string;
+            title?: string | null;
+            /** Collection Ids */
+            collection_ids?: string[] | null;
+            /** Document Ids */
+            document_ids?: string[] | null;
         };
         /** ConversationView */
         ConversationView: {
@@ -968,6 +983,8 @@ export interface components {
             title: string;
             /** Collection Ids */
             collection_ids: string[];
+            /** Document Ids */
+            document_ids: string[];
             /**
              * Created At
              * Format: date-time
@@ -2140,6 +2157,8 @@ export interface operations {
                 status?: ("queued" | "processing" | "active" | "superseded" | "failed") | null;
                 /** @description Deleted documents that can be restored. Admins only */
                 deleted?: boolean;
+                /** @description Only these, if readable */
+                id?: string[] | null;
                 limit?: number;
                 cursor?: string | null;
             };
@@ -2755,7 +2774,7 @@ export interface operations {
             };
         };
     };
-    rename_conversation_api_v1_conversations__conversation_id__patch: {
+    update_conversation_api_v1_conversations__conversation_id__patch: {
         parameters: {
             query?: never;
             header?: never;
