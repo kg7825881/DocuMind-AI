@@ -2,7 +2,7 @@
 
 A multi-document assistant that answers questions from an organization's own files, respects who may read what, and cites its sources.
 
-**Status: Phases 1 to 4 are approved. Phase 5 (questions and answers) is built and awaiting approval: people can ask questions about the documents they may read, follow up, and check every source. Everything works through the API; screens arrive in Phase 6.**
+**Status: Phases 1 to 5 are approved. Phase 6 (the web app) is built and awaiting approval: people ask questions and check every source on the page it came from, and admins manage documents, access and people, and see how it is used.**
 
 ## Quick start
 
@@ -22,7 +22,13 @@ In a second terminal, start the model that sorts search results (2.3 GB):
 make reranker
 ```
 
-Then open <http://localhost:8080>. To create the first organization and sign in, follow [First sign-in](docs/09-development.md#first-sign-in). See the [development guide](docs/09-development.md) for everything else.
+Then create your organization. This prints a link that opens the app and creates your account:
+
+```bash
+make organization NAME="Acme" ADMIN=you@example.com
+```
+
+Afterwards, the app is at <http://localhost:8080>. See the [development guide](docs/09-development.md) for everything else.
 
 ## Documentation
 
