@@ -317,6 +317,7 @@ def messages_of(conversation_id: UUID, answer_seconds: int) -> Select[*tuple[Any
         select(
             Message.id,
             Message.role,
+            Message.question_id,
             Message.content,
             case((is_dead, "failed"), else_=Message.status).label("status"),
             Message.grounding,
