@@ -93,6 +93,10 @@ RULES = [
     ),
     Rule("POST", "/documents/{document_id}/versions/{version_no}/restore", 202, 403, outsider=404),
     Rule("GET", "/admin/audit", 200, 403),
+    Rule("GET", "/admin/overview", 200, 403),
+    Rule("GET", "/admin/usage", 200, 403),
+    Rule("GET", "/admin/documents/usage", 200, 403),
+    Rule("GET", "/admin/health", 200, 403),
     # The conversation is the ordinary user's. Being an admin does not open it.
     Rule("GET", "/conversations", 200, 200),
     Rule("POST", "/conversations", 201, 201, {}),
