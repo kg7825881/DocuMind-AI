@@ -33,5 +33,9 @@ class Cache:
         except (RedisError, OSError, TimeoutError) as error:
             logger.warning("cache_skipped", component="redis", error_type=type(error).__name__)
 
+    async def check(self) -> None:
+        """Raise if Redis does not answer."""
+        await self._redis.ping()
+
     async def close(self) -> None:
         await self._redis.aclose()
