@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useRouteError } from 'react-router'
+import type { Me } from '../api/client.ts'
 import { explain } from '../api/errors.ts'
 import { resume, useSession } from '../api/session.ts'
 import { SignIn } from '../features/account/SignIn.tsx'
@@ -7,7 +8,10 @@ import { ConversationList } from '../features/chat/ConversationList.tsx'
 import { Button, ButtonLink } from '../ui/Button.tsx'
 import { Problem, Waiting } from '../ui/Notice.tsx'
 import { Page } from '../ui/Page.tsx'
-import { useIsAdmin, useMe } from './queries.ts'
+import { SkipLink } from '../ui/SkipLink.tsx'
+import { MemberLayout } from './MemberLayout.tsx'
+import { useMe } from './queries.ts'
+import { useStartOfPage } from './useStartOfPage.ts'
 
 /** Shows the sign-in form in place, so that signing in continues at the same address. */
 export function SignedIn() {
@@ -38,43 +42,38 @@ export function AdminOnly() {
   )
 }
 
-const everyone = [
+const pages = [
   { to: '/', label: 'Ask a question' },
   { to: '/documents', label: 'Documents' },
-]
-const admins = [
   { to: '/collections', label: 'Collections' },
   { to: '/people', label: 'People' },
   { to: '/overview', label: 'Overview' },
   { to: '/activity', label: 'Activity' },
 ]
 
+/** Admins run the place. Everyone else gets a chat, and nothing they cannot use. */
 export function Layout() {
   const me = useMe()
-  const isAdmin = useIsAdmin()
+  if (!me.data) {
+    return (
+      <main className="p-8">
+        <Waiting query={me} what="your account" />
+      </main>
+    )
+  }
+  return me.data.role === 'admin' ? <AdminLayout me={me.data} /> : <MemberLayout me={me.data} />
+}
+
+function AdminLayout({ me }: { me: Me }) {
   const { pathname } = useLocation()
   const [openedAt, setOpenedAt] = useState<string | null>(null)
   const isMenuOpen = openedAt === pathname // going anywhere closes it
   const main = useRef<HTMLElement>(null)
-  const previous = useRef(pathname)
-
-  // The browser does this for real page loads: start reading at the new page.
-  useEffect(() => {
-    const from = previous.current
-    previous.current = pathname
-    if (from === pathname || (from === '/' && pathname.startsWith('/chat/'))) return
-    window.scrollTo(0, 0)
-    main.current?.focus({ preventScroll: true })
-  }, [pathname])
+  useStartOfPage(main)
 
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[17rem_minmax(0,1fr)]">
-      <a
-        href="#main"
-        className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-paper focus:p-3"
-      >
-        Skip to content
-      </a>
+      <SkipLink />
       <header className="flex flex-col px-3 py-3 lg:sticky lg:top-0 lg:h-dvh lg:py-5">
         <div className="flex items-center justify-between px-3">
           <span className="text-xl font-bold">DocuMind</span>
@@ -93,7 +92,7 @@ export function Layout() {
         >
           <nav aria-label="Main">
             <ul>
-              {[...everyone, ...(isAdmin ? admins : [])].map(({ to, label }) => (
+              {pages.map(({ to, label }) => (
                 <li key={to}>
                   <NavLink
                     to={to}
@@ -112,9 +111,9 @@ export function Layout() {
               to="/account"
               className="block rounded-md px-3 py-1.5 hover:bg-paper aria-[current=page]:bg-paper"
             >
-              <span className="block font-semibold">{me.data?.display_name ?? 'Your account'}</span>
+              <span className="block font-semibold">{me.display_name}</span>
               <span className="block truncate text-[0.95rem] text-muted">
-                {me.data?.organization.name}
+                {me.organization.name}
               </span>
             </NavLink>
           </div>
