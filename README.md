@@ -2,7 +2,7 @@
 
 A multi-document assistant that answers questions from an organization's own files, respects who may read what, and cites its sources.
 
-**Status: Phases 1 to 5 are approved. Phase 6 (the web app) is built and awaiting approval: people ask questions and check every source on the page it came from, and admins manage documents, access and people, and see how it is used.**
+**Status: Phases 1 to 5 are approved. Phase 6 (the web app) is built and awaiting approval: members get a chat where they choose which documents to ask and check every source on the page it came from, and admins manage documents, access and people, and see how it is used.**
 
 ## Quick start
 
