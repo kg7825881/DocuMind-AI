@@ -44,6 +44,10 @@ class LanguageModel(Protocol):
         """Pieces of text, then ``Finished``. Raises ``ModelError``."""
         ...
 
+    async def check(self) -> None:
+        """Raise ``ModelError`` if the service does not know the model. Writes nothing."""
+        ...
+
     async def close(self) -> None: ...
 
 
@@ -119,6 +123,17 @@ class OpenAICompatibleModel:
             was_cut_off=reason == "length",
         )
 
+    async def check(self) -> None:
+        try:
+            response = await self._client.get("/models")
+            response.raise_for_status()
+            names = {str(item["id"]) for item in response.json()["data"]}
+        except (httpx.HTTPError, KeyError, TypeError, ValueError) as error:
+            raise ModelError from error
+        # Ollama adds a tag to names that have none.
+        if names.isdisjoint({self.model, f"{self.model}:latest"}):
+            raise ModelError("model_unknown")
+
     async def close(self) -> None:
         await self._client.aclose()
 
@@ -172,6 +187,12 @@ class AnthropicModel:
             message.usage.output_tokens,
             was_cut_off=message.stop_reason == "max_tokens",
         )
+
+    async def check(self) -> None:
+        try:
+            await self._client.models.retrieve(self.model)
+        except (anthropic.AnthropicError, httpx.HTTPError) as error:
+            raise ModelError from error
 
     async def close(self) -> None:
         await self._client.close()
