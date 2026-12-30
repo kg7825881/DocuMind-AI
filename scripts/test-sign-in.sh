@@ -25,8 +25,8 @@ join() { expect 204 POST /auth/invites/accept "" "{\"token\":\"$1\",\"password\"
 login() { expect 200 POST /auth/login "" "{\"email\":\"$1\",\"password\":\"$password\"}"; }
 
 id=$(date +%s)
-join "$(make -s organization NAME="Test $id" ADMIN="admin$id@example.com" | tail -1)"
-join "$(make -s reset-link EMAIL="admin$id@example.com" | tail -1)"
+join "$(make -s organization NAME="Test $id" ADMIN="admin$id@example.com" | sed -n "s/.*#//p")"
+join "$(make -s reset-link EMAIL="admin$id@example.com" | sed -n "s/.*#//p")"
 login "admin$id@example.com"
 admin=$(field access_token)
 expect 200 POST /auth/refresh ""
