@@ -107,6 +107,9 @@ async def list_documents(
     deleted: Annotated[
         bool, Query(description="Deleted documents that can be restored. Admins only")
     ] = False,
+    id: Annotated[
+        list[UUID] | None, Query(max_length=100, description="Only these, if readable")
+    ] = None,
 ) -> Page[DocumentView]:
     """Documents the caller can read, newest first."""
     if (status or deleted) and not caller.principal.is_admin:
@@ -124,6 +127,7 @@ async def list_documents(
             media_type=type,
             search=q,
             status=status,
+            ids=id,
         ),
         Document.id,
         paging,

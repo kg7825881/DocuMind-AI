@@ -42,7 +42,9 @@ async def list_conversations(caller: Member, paging: Paging) -> Page[Conversatio
 
 @router.post("/conversations", status_code=201)
 async def create_conversation(body: ConversationCreate, caller: Member) -> ConversationView:
-    conversation = await store.create(caller.db, caller.reader, body.title, body.collection_ids)
+    conversation = await store.create(
+        caller.db, caller.reader, body.title, body.collection_ids, body.document_ids
+    )
     return ConversationView.model_validate(conversation, from_attributes=True)
 
 
@@ -58,11 +60,21 @@ async def read_conversation(conversation_id: UUID, caller: Member) -> Conversati
 
 
 @router.patch("/conversations/{conversation_id}")
-async def rename_conversation(
+async def update_conversation(
     conversation_id: UUID, body: ConversationUpdate, caller: Member
 ) -> ConversationView:
+    """Rename it, or change what the next questions search."""
     conversation = await store.get(caller.db, caller.reader, conversation_id)
-    conversation.title = body.title
+    if body.title is not None:
+        conversation.title = body.title
+    if body.collection_ids is not None or body.document_ids is not None:
+        await store.limit(
+            caller.db,
+            caller.reader,
+            conversation,
+            conversation.collection_ids if body.collection_ids is None else body.collection_ids,
+            conversation.document_ids if body.document_ids is None else body.document_ids,
+        )
     return ConversationView.model_validate(conversation, from_attributes=True)
 
 
@@ -157,7 +169,13 @@ async def ask(
         return _events(_repeated(accepted, page.items[0]))
 
     answers: AnswerService = request.app.state.answers
-    question = Question(body.content, conversation.id, asked, tuple(conversation.collection_ids))
+    question = Question(
+        body.content,
+        conversation.id,
+        asked,
+        tuple(conversation.collection_ids),
+        tuple(conversation.document_ids),
+    )
     return _events(_answered(accepted, answers.stream(caller.reader, question)))
 
 

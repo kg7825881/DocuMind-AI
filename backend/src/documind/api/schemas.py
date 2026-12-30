@@ -210,6 +210,7 @@ class ConversationView(BaseModel):
     id: UUID
     title: str
     collection_ids: list[UUID]
+    document_ids: list[UUID]
     created_at: datetime
     last_message_at: datetime
 
@@ -219,12 +220,19 @@ class ConversationCreate(Input):
         default="", description="Defaults to the first question"
     )
     collection_ids: Annotated[list[UUID], Field(max_length=100)] = Field(
-        default=[], description="Search only these. Empty means everything you can read"
+        default=[],
+        description="Search only these and the chosen documents. If both are empty,"
+        " everything you can read",
     )
+    document_ids: Annotated[list[UUID], Field(max_length=100)] = []
 
 
 class ConversationUpdate(Input):
-    title: Annotated[Text, Field(max_length=200)]
+    """What is left out stays as it is."""
+
+    title: Annotated[Text, Field(max_length=200)] | None = None
+    collection_ids: Annotated[list[UUID], Field(max_length=100)] | None = None
+    document_ids: Annotated[list[UUID], Field(max_length=100)] | None = None
 
 
 class QuestionRequest(Input):
