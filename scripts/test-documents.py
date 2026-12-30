@@ -115,7 +115,7 @@ def main() -> None:
     name = f"docs{int(time.time())}"
     email = f"{name}@example.com"
     invite = run("make", "-s", "organization", f"NAME={name}", f"ADMIN={email}")
-    person = {"token": invite.splitlines()[-1], "password": PASSWORD, "display_name": "Test"}
+    person = {"token": invite.rpartition("#")[2], "password": PASSWORD, "display_name": "Test"}
     api.call("POST", "/auth/invites/accept", 204, person)
     login = api.call("POST", "/auth/login", 200, {"email": email, "password": PASSWORD})
     api.token = login["access_token"]
