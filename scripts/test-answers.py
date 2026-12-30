@@ -57,7 +57,7 @@ def main() -> None:
     name = f"answers{int(time.time())}"
     email = f"{name}@example.com"
     created = documents.run("make", "-s", "organization", f"NAME={name}", f"ADMIN={email}")
-    join(admin, created.splitlines()[-1], email)
+    join(admin, created.rpartition("#")[2], email)
     invited = {"email": f"user-{email}"}
     join(user, admin.call("POST", "/users/invites", 201, invited)["token"], f"user-{email}")
 
