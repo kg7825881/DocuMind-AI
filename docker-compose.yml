@@ -77,6 +77,7 @@ services:
     command: ["alembic", "upgrade", "head"]
     environment:
       DOCUMIND_MIGRATION_DATABASE_URL: postgresql+asyncpg://documind_owner:${DOCUMIND_OWNER_PASSWORD:?}@postgres:5432/documind
+      DOCUMIND_WEB_URL: http://localhost:${WEB_PORT:-8080}
     depends_on:
       postgres: {condition: service_healthy}
     <<: *hardening
