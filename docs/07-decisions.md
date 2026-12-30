@@ -99,6 +99,8 @@ Your machine has Python 3.14. The project uses 3.13, installed by `uv`, because 
 - **Word files show the quote and a download.** Showing them faithfully needs a conversion service.
 - **Yellow means evidence and nothing else.** A numbered marker in an answer and the passage behind it are visibly the same thing. The typeface, Atkinson Hyperlegible Next, was made for people with low vision, and is served by us.
 - **A running answer belongs to the app, not to the chat page,** so looking something up meanwhile does not stop it. Closing the tab does.
+- **Members and admins see different apps at one address.** Members get a chat with their history, their profile and a choice of documents; admins get the management pages. It is one build with two layouts, chosen by role, because a second site would mean a second sign-in and two versions of the chat. The layout is for clarity only: the API still checks every request.
+- **A chosen document stays chosen when it is deleted or closed.** The search then finds less, and the chat says why. Searching everything instead would answer from documents the person had deliberately left out.
 - **Types come from the API's own description.** `frontend/openapi.json` is committed, and tests fail if it or the types made from it are out of date.
 - **Browser tests run against the real stack,** through its proxy, so headers, cookies and streaming take part. Only the models are stand-ins. They check accessibility on every main page, in light and dark, and at 320 pixels wide.
 

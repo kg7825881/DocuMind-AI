@@ -101,7 +101,7 @@ Refresh tokens and links start with the organization's ID, so they can be looked
 
 | Table | Columns | Notes |
 |---|---|---|
-| `conversations` | user_id, title, collection_ids uuid[], last_message_at | Owner-only, also in the database |
+| `conversations` | user_id, title, collection_ids uuid[], document_ids uuid[], last_message_at | Owner-only, also in the database |
 | `messages` | conversation_id, role, question_id, content, status `streaming`/`complete`/`cancelled`/`failed`, grounding, error_code, client_message_id, erased_at | IDs are ordered by time. Unique (conversation_id, client_message_id) |
 | `message_evidence` | message_id, document_id, version_id, rank, score, was_cited | **Everything the model was shown**, cited or not |
 | `message_citations` | message_id, marker, document_id, version_id, quote, heading_path, lines, pages or rows | Stores its own quote, because old chunks are purged |

@@ -225,7 +225,7 @@ documind/
 │   ├── openapi.json            # the API's description, checked by a backend test
 │   ├── e2e/                    # Playwright: main flows and accessibility
 │   └── src/
-│       ├── app/                # routes, layout, shared queries
+│       ├── app/                # routes, a layout each for admins and members
 │       ├── features/           # account, chat, documents, collections,
 │       │                       # people, overview, activity
 │       ├── ui/                 # buttons, fields, dialogs, tables

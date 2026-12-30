@@ -56,13 +56,14 @@ IDs are referenced by the roadmap and, later, by tests.
 - **FR-D7** Create, edit and delete collections; move documents between them.
 
 ### Chat
-- **FR-C1** Ask questions across all readable documents, or limit to chosen collections.
+- **FR-C1** Ask questions across all readable documents, or limit to chosen documents or collections, also in the middle of a conversation.
 - **FR-C2** Ask follow-ups that use the current conversation only.
 - **FR-C3** Receive streamed answers with citations to document, version, and page or section.
 - **FR-C4** Open the cited source at the cited page, where permitted.
 - **FR-C5** Get an explicit "not found in your documents" answer when evidence is insufficient.
 - **FR-C6** List, open, rename and delete conversations.
 - **FR-C7** Stop a running answer; rate an answer.
+- **FR-C8** Members get an app of their own: a chat with their history and profile, where they choose documents but cannot upload any. Admins get the management pages as well.
 
 ### Operations and evaluation
 - **FR-O1** Dashboard for documents, usage, tokens, latency, failures and system health.

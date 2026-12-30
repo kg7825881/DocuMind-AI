@@ -149,7 +149,7 @@ Anything that lists or opens documents starts from `readable_documents(caller.re
 The frontend's types come from the API, so run `make api-types` as well. A test fails if you forget.
 
 ### Adding a page
-Add a route in `app/routes.tsx`, and wrap it in `AdminOnly` if it is for admins. That only avoids a confusing page; **the API decides what anyone may see**. Fetch with `api` from `api/client.ts` inside a query, and show `Waiting` until there is data. It covers loading, failure and trying again.
+Add a route in `app/routes.tsx`, and a link in `app/Layout.tsx` for admins or `app/MemberLayout.tsx` for members. Wrap it in `AdminOnly` if it is for admins. That only avoids a confusing page; **the API decides what anyone may see**. Fetch with `api` from `api/client.ts` inside a query, and show `Waiting` until there is data. It covers loading, failure and trying again.
 
 - Use the parts in `ui/`. Yellow (`marker`, `marked`) is only for evidence.
 - No inline scripts, `<style>` elements or other hosts: the security policy blocks them.
@@ -170,7 +170,7 @@ Write a function in `parser/` that returns `Block`s with their location, call it
 ### Adding a migration
 
 ```bash
-cd backend && uv run alembic revision -m "add something" --rev-id 0008
+cd backend && uv run alembic revision -m "add something" --rev-id 0009
 ```
 
 Write the SQL by hand, including the policy and grants. Each migration must work while the previous application version is still running: add first, switch code, remove in a later release.
