@@ -56,12 +56,14 @@ def answer(prompt: str) -> str:
 
 class ModelServer(ThreadingHTTPServer):
     daemon_threads = True
+    request_queue_size = 128  # by default, a sixth connection at once may time out
 
     def __init__(self, host: str = "127.0.0.1", port: int = 0) -> None:
         super().__init__((host, port), _Handler)
         self.reset()
 
     def reset(self) -> None:
+        self.models = ["test-llm", "documind-answers:latest"]
         self.failing: set[str] = set()  # any of "embeddings", "rerank", "chat"
         self.delay_seconds = 0.0
         self.dimensions: int | None = None  # overrides what the client asks for
@@ -82,6 +84,12 @@ class ModelServer(ThreadingHTTPServer):
 
 class _Handler(BaseHTTPRequestHandler):
     server: ModelServer
+
+    def do_GET(self) -> None:
+        if "chat" in self.server.failing:
+            self.send_error(503)
+        else:
+            self._send({"data": [{"id": name} for name in self.server.models]})
 
     def do_POST(self) -> None:
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -141,4 +149,5 @@ class _Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     server = ModelServer("0.0.0.0", int(sys.argv[1]))  # noqa: S104
     server.delay_seconds = 0.3  # so that a test can interrupt a job halfway
+    server.pause_seconds = 0.05  # so that a test can stop a long answer
     server.serve_forever()
