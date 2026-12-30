@@ -1,6 +1,6 @@
 """Request and response bodies."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -25,6 +25,7 @@ from documind.db.models import (
     Visibility,
 )
 from documind.modules.identity.passwords import MAX_LENGTH
+from documind.providers.status import ServiceStatus
 
 Email = Annotated[EmailStr, Field(max_length=254)]
 # Strength is checked by the service, which can explain what is wrong.
@@ -252,6 +253,7 @@ class CitationView(BaseModel):
 class MessageView(BaseModel):
     id: UUID
     role: MessageRole
+    question_id: UUID | None = Field(description="The question that an answer belongs to")
     content: str
     status: MessageStatus
     grounding: Grounding | None
@@ -271,15 +273,104 @@ class Feedback(Input):
     )
 
 
-# --- Audit ---
+# --- Administration ---
+
+
+class FailureView(BaseModel):
+    document_id: UUID
+    title: str
+    version_no: int
+    active_version: int | None = Field(description="Still served, if an update is what failed")
+    error_detail: str | None
+    failed_at: datetime
+
+
+class OverviewView(BaseModel):
+    documents_ready: int
+    documents_processing: int
+    documents_failed: int
+    documents_deleted: int = Field(description="Can still be restored")
+    collections: int
+    people: int
+    failures: list[FailureView] = Field(description="The ten newest")
+
+
+class TotalsView(BaseModel):
+    questions: int
+    grounded: int
+    uncited: int
+    declined: int
+    cancelled: int
+    failed: int
+    input_tokens: int
+    output_tokens: int
+
+
+class DayView(BaseModel):
+    date: date
+    totals: TotalsView
+
+
+class LatencyView(BaseModel):
+    median: float
+    p95: float
+
+
+class CommentView(BaseModel):
+    rating: Rating
+    comment: str
+    grounding: Grounding | None
+    created_at: datetime
+
+
+class UsageView(BaseModel):
+    days: list[DayView] = Field(description="Every day of the period, in UTC")
+    totals: TotalsView
+    people: int = Field(description="Who asked at least one question")
+    degraded: int = Field(description="Questions answered while a search service was down")
+    search: LatencyView | None = Field(description="Milliseconds from question to evidence")
+    answer: LatencyView | None = Field(description="Milliseconds until the answer was complete")
+    rated_up: int
+    rated_down: int
+    comments: list[CommentView] = Field(description="The 50 newest, without who or what")
+
+
+class CitedDocumentView(BaseModel):
+    document_id: UUID
+    title: str
+    answers: int
+
+
+class DocumentUsageView(BaseModel):
+    most_cited: list[CitedDocumentView]
+    never_cited: list[CitedDocumentView] = Field(description="The ten oldest")
+    never_cited_total: int
+
+
+class ServiceView(BaseModel):
+    name: str
+    status: ServiceStatus
+
+
+class QueueView(BaseModel):
+    waiting: int
+    running: int
+    oldest_waiting_seconds: float | None = Field(description="Of jobs that are due")
+
+
+class HealthView(BaseModel):
+    services: list[ServiceView]
+    queue: QueueView
 
 
 class AuditEventView(BaseModel):
     id: UUID
     actor_id: UUID | None
+    actor_name: str | None = Field(default=None, description="None for operator commands")
     action: str
     target_type: str | None
     target_id: UUID | None
+    target_name: str | None = Field(default=None, description="As it is now, if it still exists")
     details: dict[str, Any]
     ip: Annotated[str | None, BeforeValidator(lambda ip: None if ip is None else str(ip))]
     created_at: datetime

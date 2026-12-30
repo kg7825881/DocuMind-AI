@@ -30,6 +30,7 @@ from documind.providers.embedding import Embedder
 from documind.providers.llm import create_model
 from documind.providers.rate_limit import RateLimiter
 from documind.providers.reranking import Reranker
+from documind.providers.status import service_checks
 from documind.providers.storage import BlobStorage
 from documind.worker.queue import WorkQueue
 
@@ -91,6 +92,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     app.state.queue = queue
     app.state.limiter = limiter
     app.state.answers = answers
+    app.state.checks = service_checks(app.state.storage, cache, embedder, reranker, model)
     app.state.sessions = SessionService(database, settings, limiter)
     app.add_middleware(RequestContextMiddleware)
     install_error_handlers(app)
