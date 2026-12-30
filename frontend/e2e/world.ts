@@ -32,6 +32,10 @@ export class Api {
     return this.send('PUT', path, { data })
   }
 
+  delete(path: string) {
+    return this.send('DELETE', path, {})
+  }
+
   get(path: string) {
     return this.send('GET', path, {})
   }
