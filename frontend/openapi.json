@@ -1033,6 +1033,29 @@
             "description": "Deleted documents that can be restored. Admins only"
           },
           {
+            "name": "id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "maxItems": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only these, if readable",
+              "title": "Id"
+            },
+            "description": "Only these, if readable"
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -2061,8 +2084,9 @@
         "tags": [
           "conversations"
         ],
-        "summary": "Rename Conversation",
-        "operationId": "rename_conversation_api_v1_conversations__conversation_id__patch",
+        "summary": "Update Conversation",
+        "description": "Rename it, or change what the next questions search.",
+        "operationId": "update_conversation_api_v1_conversations__conversation_id__patch",
         "security": [
           {
             "HTTPBearer": []
@@ -3192,7 +3216,17 @@
             "type": "array",
             "maxItems": 100,
             "title": "Collection Ids",
-            "description": "Search only these. Empty means everything you can read",
+            "description": "Search only these and the chosen documents. If both are empty, everything you can read",
+            "default": []
+          },
+          "document_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Document Ids",
             "default": []
           }
         },
@@ -3203,18 +3237,55 @@
       "ConversationUpdate": {
         "properties": {
           "title": {
-            "type": "string",
-            "maxLength": 200,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Title"
+          },
+          "collection_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array",
+                "maxItems": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection Ids"
+          },
+          "document_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array",
+                "maxItems": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Ids"
           }
         },
         "additionalProperties": false,
         "type": "object",
-        "required": [
-          "title"
-        ],
-        "title": "ConversationUpdate"
+        "title": "ConversationUpdate",
+        "description": "What is left out stays as it is."
       },
       "ConversationView": {
         "properties": {
@@ -3235,6 +3306,14 @@
             "type": "array",
             "title": "Collection Ids"
           },
+          "document_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Document Ids"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -3251,6 +3330,7 @@
           "id",
           "title",
           "collection_ids",
+          "document_ids",
           "created_at",
           "last_message_at"
         ],
