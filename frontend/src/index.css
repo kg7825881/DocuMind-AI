@@ -1,5 +1,165 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/atkinson-hyperlegible-next/wght.css';
 
+/* Ink on a cool desk. The highlighter is used for evidence and nothing else, so a marked
+   number in an answer and the marked passage it came from are visibly the same thing. */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
+  --desk: #e9edf2;
+  --paper: #ffffff;
+  --ink: #14213a;
+  --muted: #4f5d75;
+  --line: #cdd5e0;
+  --control: #76839a;
+  --action: #14213a;
+  --on-action: #ffffff;
+  --marker: #ffe04a;
+  --on-marker: #14213a;
+  --marked: #fff4b8;
+  --good: #176145;
+  --bad: #a92318;
+  --bad-soft: #fdecea;
+  --bar: #41669f;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --desk: #0e1626;
+    --paper: #17223a;
+    --ink: #e8edf6;
+    --muted: #a7b4ca;
+    --line: #2f3d59;
+    --control: #7888a5;
+    --action: #dce5f4;
+    --on-action: #14213a;
+    --marker: #ffe04a;
+    --on-marker: #14213a;
+    --marked: #4a431b;
+    --good: #7fd1ac;
+    --bad: #ffa79d;
+    --bad-soft: #45232a;
+    --bar: #7ea2dc;
+  }
+}
+
+@theme inline {
+  --font-sans: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
+  --color-desk: var(--desk);
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-control: var(--control);
+  --color-action: var(--action);
+  --color-on-action: var(--on-action);
+  --color-marker: var(--marker);
+  --color-on-marker: var(--on-marker);
+  --color-marked: var(--marked);
+  --color-good: var(--good);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-bar: var(--bar);
+}
+
+@layer base {
+  html {
+    background: var(--desk);
+    color: var(--ink);
+  }
+  body {
+    font-size: 1.0625rem;
+    line-height: 1.55;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  /* Browsers put their own arrow against the edge, whatever the padding. */
+  @media not (forced-colors: active) {
+    select {
+      appearance: none;
+      background-image:
+        linear-gradient(45deg, transparent 50%, currentColor 50%),
+        linear-gradient(-45deg, transparent 50%, currentColor 50%);
+      background-position:
+        right 1.15rem center,
+        right 0.8rem center;
+      background-size: 0.36rem 0.36rem;
+      background-repeat: no-repeat;
+    }
+  }
+  :focus-visible {
+    outline: 3px solid var(--ink);
+    outline-offset: 2px;
+  }
+  dialog::backdrop {
+    background: rgb(14 22 38 / 55%);
+  }
+  ::selection {
+    background: var(--marker);
+    color: var(--on-marker);
+  }
+}
+
+/* What the model writes. It arrives as Markdown, so the elements cannot carry classes. */
+@layer components {
+  .prose {
+    max-width: 68ch;
+    overflow-wrap: anywhere;
+  }
+  .prose > * + * {
+    margin-top: 0.8em;
+  }
+  .prose :is(h1, h2, h3, h4) {
+    font-weight: 650;
+  }
+  .prose :is(ul, ol) {
+    padding-left: 1.4em;
+  }
+  .prose ul {
+    list-style: disc;
+  }
+  .prose ol {
+    list-style: decimal;
+  }
+  .prose pre {
+    overflow-x: auto;
+    border-radius: 0.375rem;
+    background: var(--desk);
+    padding: 0.75rem;
+  }
+  .prose code {
+    font-size: 0.9em;
+  }
+  .prose table {
+    display: block;
+    overflow-x: auto;
+    border-collapse: collapse;
+  }
+  .prose :is(th, td) {
+    border: 1px solid var(--line);
+    padding: 0.3rem 0.6rem;
+    text-align: left;
+    vertical-align: top;
+  }
+  .prose blockquote {
+    border-left: 3px solid var(--line);
+    padding-left: 0.9rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
