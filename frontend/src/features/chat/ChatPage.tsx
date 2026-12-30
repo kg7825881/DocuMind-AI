@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useLocation, useNavigate, useParams } from 'react-router'
 import { api, body, type Message, paged } from '../../api/client.ts'
 import { ApiError, explain } from '../../api/errors.ts'
 import { queryClient, useCollections, useIsAdmin } from '../../app/queries.ts'
@@ -9,22 +9,27 @@ import { ConfirmDialog, Dialog } from '../../ui/Dialog.tsx'
 import { TextField } from '../../ui/Field.tsx'
 import { Empty, Problem, Waiting } from '../../ui/Notice.tsx'
 import { MoreButton, Page } from '../../ui/Page.tsx'
+import { count } from '../../ui/format.ts'
+import { useChosen } from '../documents/queries.ts'
 import { ask, stopAnswer, useLiveAnswer } from './answers.ts'
 import { Composer } from './Composer.tsx'
+import { DocumentChoice } from './DocumentChoice.tsx'
 import { LiveExchange, SavedExchange } from './Exchange.tsx'
+import { MemberStart } from './MemberStart.tsx'
 import { SourcePane } from './Sources.tsx'
+import { isAbort, startConversation } from './start.ts'
 
 export function ChatPage() {
   const { conversationId } = useParams()
-  // A key, so that nothing typed or opened carries over to another conversation.
-  return conversationId ? <Conversation key={conversationId} id={conversationId} /> : <Start />
+  const { key } = useLocation()
+  const isAdmin = useIsAdmin()
+  // Keys, so that nothing typed or opened carries over to another conversation.
+  if (conversationId) return <Conversation key={conversationId} id={conversationId} />
+  return isAdmin ? <Start /> : <MemberStart key={key} />
 }
-
-const isAbort = (error: unknown) => error instanceof DOMException && error.name === 'AbortError'
 
 function Start() {
   const navigate = useNavigate()
-  const isAdmin = useIsAdmin()
   const collections = useCollections()
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set())
   const [error, setError] = useState<unknown>(null)
@@ -35,21 +40,10 @@ function Start() {
 
   async function start(question: string) {
     setError(null)
-    let id: string | undefined
+    let id: string
     try {
-      const conversation = await body(
-        api.POST('/api/v1/conversations', { body: { title: '', collection_ids: [...chosen] } }),
-      )
-      id = conversation.id
-      await ask(id, question)
+      id = await startConversation(question, { collection_ids: [...chosen] })
     } catch (reason) {
-      // An empty conversation would only be clutter.
-      if (id) {
-        const path = { conversation_id: id }
-        api
-          .DELETE('/api/v1/conversations/{conversation_id}', { params: { path } })
-          .catch(() => undefined)
-      }
       if (!isAbort(reason)) setError(reason)
       throw reason
     }
@@ -65,13 +59,9 @@ function Start() {
       </p>
       {anything.data?.items.length === 0 ? (
         <Empty title="There are no documents for you yet">
-          {isAdmin ? (
-            <ButtonLink to="/documents" variant="primary" className="mt-3">
-              Add documents
-            </ButtonLink>
-          ) : (
-            <p>Ask an admin in your organization to give you access to some.</p>
-          )}
+          <ButtonLink to="/documents" variant="primary" className="mt-3">
+            Add documents
+          </ButtonLink>
         </Empty>
       ) : (
         <>
@@ -112,6 +102,7 @@ function Start() {
 }
 
 function Conversation({ id }: { id: string }) {
+  const isAdmin = useIsAdmin()
   const path = { conversation_id: id }
   const navigate = useNavigate()
   const live = useLiveAnswer(id)
@@ -160,6 +151,14 @@ function Conversation({ id }: { id: string }) {
     }
   }
 
+  async function choose(ids: string[]) {
+    await api.PATCH('/api/v1/conversations/{conversation_id}', {
+      params: { path },
+      body: { collection_ids: [], document_ids: ids },
+    })
+    await queryClient.invalidateQueries({ queryKey: ['conversations', id] })
+  }
+
   const citation =
     source &&
     [...all, ...(live ? [{ id: live.answerId ?? 'live', citations: live.citations }] : [])]
@@ -175,9 +174,12 @@ function Conversation({ id }: { id: string }) {
     )
   }
   const title = conversation.data?.title || 'Conversation'
-  const scope = conversation.data?.collection_ids.map(
+  const chosen = conversation.data?.document_ids ?? []
+  const scope = (conversation.data?.collection_ids ?? []).map(
     (wanted) => collections.data?.find((c) => c.id === wanted)?.name ?? 'a closed collection',
   )
+  // Members see this where they write.
+  if (isAdmin && chosen.length > 0) scope.push(count(chosen.length, 'chosen document'))
   return (
     <div className={citation ? 'xl:grid xl:grid-cols-[minmax(0,1fr)_26rem]' : ''}>
       <div className="mx-auto flex min-h-dvh w-full max-w-4xl flex-col px-4 pt-8 sm:px-8">
@@ -185,7 +187,7 @@ function Conversation({ id }: { id: string }) {
         <div className="mb-5 flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
           <div className="min-w-0">
             <h1 className="text-2xl font-bold [overflow-wrap:anywhere]">{title}</h1>
-            {scope && scope.length > 0 && (
+            {scope.length > 0 && (
               <p className="text-muted">Searching only in {scope.join(', ')}</p>
             )}
           </div>
@@ -232,13 +234,16 @@ function Conversation({ id }: { id: string }) {
           {live ? { sending: '', searching: 'Searching', answering: 'Writing' }[live.stage] : ''}
           {!live && hasAsked ? 'Answer ready' : ''}
         </p>
-        <div className="sticky bottom-0 bg-desk pt-4 pb-5">
+        <div className={`sticky bottom-0 pt-4 pb-5 ${isAdmin ? 'bg-desk' : 'bg-paper'}`}>
           {error !== null && <Problem className="mb-3">{explain(error)}</Problem>}
+          {!isAdmin && <Missing chosen={chosen} />}
           <Composer
             label="Ask a follow-up question"
             onAsk={send}
             isRunning={isRunning}
             onStop={() => stopAnswer(id)}
+            autoFocus={!isAdmin && hasAsked}
+            tools={!isAdmin && <DocumentChoice chosen={chosen} onChange={choose} />}
           />
           <p className="mt-2 text-center text-[0.95rem] text-muted">
             Answers can be wrong. Open the source before relying on one.
@@ -273,6 +278,19 @@ function Conversation({ id }: { id: string }) {
         </ConfirmDialog>
       )}
     </div>
+  )
+}
+
+/** Says so when a chosen document is gone, because it may be why nothing is found. */
+function Missing({ chosen }: { chosen: string[] }) {
+  const known = useChosen(chosen)
+  if (!known.data || known.isPlaceholderData || known.data.length === chosen.length) return null
+  return (
+    <p role="status" className="mb-3">
+      {known.data.length === 0
+        ? 'The documents you chose are no longer open to you. Choose others to get answers.'
+        : 'Some documents you chose are no longer open to you, so they are not searched.'}
+    </p>
   )
 }
 

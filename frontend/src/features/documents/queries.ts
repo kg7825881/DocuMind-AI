@@ -49,6 +49,21 @@ export function useDocument(id: string) {
   })
 }
 
+export const MOST_CHOSEN = 100 // the API accepts no more, and a page holds as many
+
+/** The chosen documents that can still be read. Those deleted or closed since are left out. */
+export function useChosen(ids: string[]) {
+  return useQuery({
+    queryKey: ['documents', 'chosen', ids],
+    queryFn: async () => {
+      if (ids.length === 0) return []
+      const query = { id: ids, limit: MOST_CHOSEN }
+      return (await body(api.GET('/api/v1/documents', { params: { query } }))).items
+    },
+    placeholderData: keepPreviousData,
+  })
+}
+
 /** After any change. Lists, details, history and the overview all show documents. */
 export async function documentsChanged() {
   void queryClient.invalidateQueries({ queryKey: ['admin'] })

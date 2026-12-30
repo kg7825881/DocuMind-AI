@@ -1,4 +1,4 @@
-import { type FormEvent, type KeyboardEvent, useState } from 'react'
+import { type FormEvent, type KeyboardEvent, type ReactNode, useState } from 'react'
 import { Button } from '../../ui/Button.tsx'
 
 const MAX_LENGTH = 4000
@@ -10,12 +10,15 @@ export function Composer({
   onStop,
   isRunning = false,
   autoFocus = false,
+  tools,
 }: {
   label: string
   onAsk: (question: string) => Promise<void>
   onStop?: () => void
   isRunning?: boolean
   autoFocus?: boolean
+  /** Shown below the text, beside the button. */
+  tools?: ReactNode
 }) {
   const [text, setText] = useState('')
   const [isSending, setSending] = useState(false)
@@ -46,7 +49,7 @@ export function Composer({
   return (
     <form
       onSubmit={submit}
-      className="flex items-end gap-2 rounded-lg border border-control bg-paper p-2 focus-within:outline-3 focus-within:outline-ink"
+      className={`flex items-end gap-2 border border-control bg-paper p-2 focus-within:outline-3 focus-within:outline-ink ${tools ? 'flex-wrap justify-between rounded-2xl' : 'rounded-lg'}`}
     >
       <textarea
         aria-label={label}
@@ -58,8 +61,9 @@ export function Composer({
         autoFocus={autoFocus}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={onKeyDown}
-        className="field-sizing-content max-h-48 min-h-10 grow resize-none bg-transparent px-2 py-2 outline-none placeholder:text-muted"
+        className={`field-sizing-content max-h-48 min-h-10 grow resize-none bg-transparent px-2 py-2 outline-none placeholder:text-muted ${tools ? 'w-full' : ''}`}
       />
+      {tools && <div className="min-w-0 max-w-[70%]">{tools}</div>}
       {isRunning && onStop ? (
         <Button onClick={onStop}>Stop</Button>
       ) : (

@@ -53,6 +53,9 @@ export function DocumentPage() {
               Open file
             </ButtonLink>
           )}
+          {!isAdmin && (
+            <ButtonLink to={`/?document=${document.id}`}>Ask about this document</ButtonLink>
+          )}
           {isAdmin && (
             <>
               <Button onClick={() => setDialog('edit')}>Edit</Button>

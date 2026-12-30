@@ -3,7 +3,7 @@ import { type FormEvent, type ReactNode, useState } from 'react'
 import { Link } from 'react-router'
 import { api, type Message } from '../../api/client.ts'
 import { explain } from '../../api/errors.ts'
-import { queryClient } from '../../app/queries.ts'
+import { queryClient, useIsAdmin } from '../../app/queries.ts'
 import { Button } from '../../ui/Button.tsx'
 import { formatPlace } from '../../ui/format.ts'
 import { Problem } from '../../ui/Notice.tsx'
@@ -11,8 +11,19 @@ import { AnswerText } from './AnswerText.tsx'
 import { type LiveAnswer, useNote } from './answers.ts'
 import { SourceList } from './Sources.tsx'
 
-/** One question and its answer, on one sheet. */
+/** One question and its answer: on one sheet for admins, as a chat for members. */
 function Sheet({ question, children }: { question: string; children: ReactNode }) {
+  const isAdmin = useIsAdmin()
+  if (!isAdmin) {
+    return (
+      <article className="pb-4">
+        <h2 className="mb-5 ml-auto w-fit max-w-[85%] whitespace-pre-wrap rounded-2xl bg-desk px-4 py-2.5 [overflow-wrap:anywhere]">
+          {question}
+        </h2>
+        {children}
+      </article>
+    )
+  }
   return (
     <article className="rounded-lg bg-paper px-5 py-5 sm:px-7">
       <h2 className="mb-3 max-w-[60ch] whitespace-pre-wrap text-xl font-bold leading-snug [overflow-wrap:anywhere]">
